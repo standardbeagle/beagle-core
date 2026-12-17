@@ -21,7 +21,17 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - run: dotnet tool install -g Statewalk --version 1.1.2
+      # statewalk from source at a pinned commit (it is not on nuget.org yet).
+      - uses: actions/checkout@v4
+        with:
+          repository: standardbeagle/statewalk
+          ref: 2849e76ebc9f66d90321e05a411216e03525b73c
+          path: .statewalk-src
+      - name: statewalk
+        run: |
+          dotnet pack .statewalk-src/src/Statewalk -c Release -o .statewalk-src/nupkg
+          dotnet tool install -g Statewalk --add-source .statewalk-src/nupkg --prerelease
+          statewalk --version
       - uses: actions/setup-node@v4
         with:
           node-version: 22
