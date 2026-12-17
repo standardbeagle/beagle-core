@@ -1,133 +1,86 @@
 import { PathMatch, RouteParams } from "../types.ts";
 
+/**
+ * Matches a route pattern against a path. The query and hash are split off the whole path first, so a
+ * root with a query ('/?x=1') or a trailing slash before one ('/users/?x=1') matches as its path does.
+ * A '*' after a prefix captures the rest of the path as `remainder`, with `path` the matched prefix; a
+ * route that is only '*' (or '/*') matches everything and reports the whole path.
+ */
 export const matchPath = (routePath: string, path: string): PathMatch => {
-    // Normalize paths - handle empty strings and ensure they start with /
     const normalizedRoutePath = routePath || "/";
-    const normalizedPath = path || "/";
-    
+    const [pathPart, query, hash] = splitPath(path || "/");
+
     const routeSegments = normalizedRoutePath.split('/').filter(s => s !== "");
-    const pathSegments = normalizedPath.split('/').filter(s => s !== "");
-    
-    // Handle root path matching
-    if (routeSegments.length === 0 && pathSegments.length === 0) {
-        return getMatch(normalizedRoutePath, normalizedPath, true);
-    }
-    
-    // Empty route path only matches empty path
-    if (routeSegments.length === 0 && pathSegments.length > 0) {
-        return getMatch(normalizedRoutePath, normalizedPath, false);
-    }
-    
+    const pathSegments = pathPart.split('/').filter(s => s !== "");
+    const whole = '/' + pathSegments.map(decode).join('/');
+
     // Universal wildcard route
     if (routeSegments.length === 1 && routeSegments[0] === "*") {
-        return getMatch(normalizedRoutePath, normalizedPath, true);
+        return { isMatch: true, data: {}, remainder: "", path: whole, query, hash, routePath: normalizedRoutePath };
     }
-    
-    // Route is longer than path and doesn't end with wildcard
-    if (routeSegments.at(-1) !== "*" && routeSegments.length > pathSegments.length) {
-        return getMatch(normalizedRoutePath, "", false);
-    }
-    
-    // Path is longer than route and route doesn't end with wildcard
-    if (routeSegments.length < pathSegments.length && routeSegments.at(-1) !== "*") {
-        return getMatch(normalizedRoutePath, "", false);
-    }
-    
+
     const data: RouteParams = {};
-    
     for (let i = 0; i < routeSegments.length; ++i) {
         const routeSegment = routeSegments[i];
-        const pathSegment = pathSegments[i];
-        
-        if (!pathSegment && routeSegment !== "*") {
-            return getMatch(normalizedRoutePath, "", false);
+
+        // A wildcard captures the tail: the segments from here on (never the matched prefix).
+        if (routeSegment === "*") {
+            return {
+                isMatch: true,
+                data,
+                remainder: pathSegments.slice(i).join('/'),
+                path: '/' + pathSegments.slice(0, i).map(decode).join('/'),
+                query,
+                hash,
+                routePath: normalizedRoutePath,
+            };
         }
-        
-        const [pathSection, query, hash] = splitSegment(pathSegment || "");
+
+        const pathSegment = pathSegments[i];
+        if (pathSegment === undefined || pathSegment === "") return noMatch(normalizedRoutePath);
 
         // Handle parameter routes (e.g., :id)
         if (routeSegment.startsWith(':')) {
-            const paramName = routeSegment.substring(1);
-            if (pathSection && pathSection !== "") {
-                // URL decode the parameter value
-                try {
-                    data[paramName] = decodeURIComponent(pathSection);
-                } catch {
-                    data[paramName] = pathSection; // Fallback if decoding fails
-                }
-            } else {
-                // Parameter is required but missing
-                return getMatch(normalizedRoutePath, "", false);
-            }
+            data[routeSegment.substring(1)] = decode(pathSegment);
             continue;
         }
-        
-        // Handle wildcard routes
-        if (routeSegment === "*") {
-            const remainder = pathSegments.slice(i).join('/');
-            return { 
-                isMatch: true, 
-                data, 
-                remainder: remainder, 
-                query, 
-                hash, 
-                path: pathSegments.join('/'), 
-                routePath: normalizedRoutePath
-            };
-        }
-        
+
         // Exact segment matching
-        if (routeSegment !== pathSection) {
-            return getMatch(normalizedRoutePath, "", false);
-        }
+        if (routeSegment !== decode(pathSegment)) return noMatch(normalizedRoutePath);
     }
 
-    return getMatch(normalizedRoutePath, normalizedPath, true, data);
+    // Every route segment matched; the path may not be longer than the route.
+    if (pathSegments.length > routeSegments.length) return noMatch(normalizedRoutePath);
+    return { isMatch: true, data, remainder: "", path: whole, query, hash, routePath: normalizedRoutePath };
 }
 
-const getMatch = (routePath: string, path: string, isMatch: boolean, data: RouteParams = {}): PathMatch => {
-    const [pathSection, query, hash] = splitSegment(path);
-    return { 
-        isMatch, 
-        remainder: "", 
-        data, 
-        path: pathSection, 
-        query, 
-        hash, 
-        routePath
-    };
-}
+const noMatch = (routePath: string): PathMatch => ({
+    isMatch: false, data: {}, remainder: "", path: "", query: "", hash: "", routePath,
+});
 
-const splitSegment = (segment: string): [string, string, string] => {
-    if (!segment || segment === "") {
-        return ["", "", ""];
+/** URL-decodes a segment; a malformed one is kept as written. */
+const decode = (segment: string): string => {
+    try {
+        return decodeURIComponent(segment);
+    } catch {
+        return segment;
     }
-    
-    // Handle special characters and URL encoding
-    let pathSection = segment;
+};
+
+/** Splits a path into its path part, its query (without '?') and its hash (without '#'). */
+const splitPath = (path: string): [string, string, string] => {
+    let pathPart = path;
     let query = "";
     let hash = "";
-    
-    // Find hash first (everything after #)
-    const hashIndex = segment.indexOf('#');
+    const hashIndex = pathPart.indexOf('#');
     if (hashIndex !== -1) {
-        hash = segment.substring(hashIndex + 1);
-        pathSection = segment.substring(0, hashIndex);
+        hash = pathPart.substring(hashIndex + 1);
+        pathPart = pathPart.substring(0, hashIndex);
     }
-    
-    // Find query parameters (everything after ?)
-    const queryIndex = pathSection.indexOf('?');
+    const queryIndex = pathPart.indexOf('?');
     if (queryIndex !== -1) {
-        query = pathSection.substring(queryIndex + 1);
-        pathSection = pathSection.substring(0, queryIndex);
+        query = pathPart.substring(queryIndex + 1);
+        pathPart = pathPart.substring(0, queryIndex);
     }
-    
-    // URL decode the path section
-    try {
-        pathSection = decodeURIComponent(pathSection);
-    } catch {
-        // If decoding fails, use the original value
-    }
-    
-    return [pathSection, query, hash];
+    return [pathPart || "/", query, hash];
 };

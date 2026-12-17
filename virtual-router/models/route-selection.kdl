@@ -1,0 +1,70 @@
+// What a screen renders as the user moves through an editor: edit-db's data-panel route table under
+// Routes match="best". Every URL shows its one route with the URL's parameters: a create URL is never
+// read as a record with id "edit", a form closes back to the screen it opened from, and a query alone
+// keeps the screen it is on.
+//   statewalk check route-selection.kdl
+model "route-selection"
+actor "user" role="user"
+
+machine "Screen" {
+    state "None" unborn=#true
+    state "Start" initial=#true observe="the start page ('/'), no table"
+    state "Grid" observe="a table's grid ('/:table')"
+    state "Create" observe="the add-row form ('/:table/edit')"
+    state "Record" observe="one row ('/:table/:id')"
+    state "EditRow" observe="the edit form for a row ('/:table/:id/edit/:editId')"
+    field "table" type="string" initial="-" observe="the :table parameter"
+    field "id" type="string" initial="-" observe="the :id parameter"
+    field "editId" type="string" initial="-" observe="the :editId parameter"
+    field "filtered" type="int" initial=0 observe="1 when the URL carries a query"
+    instance "s1" initial="None"
+
+    action "mount" creates=#true {
+        move from="None" to="Start"
+        roles "user"
+    }
+    action "open_table" description="navigate('/orders')" {
+        move from="Start" to="Grid"
+        move from="Grid" to="Grid"
+        move from="Create" to="Grid"
+        move from="Record" to="Grid"
+        move from="EditRow" to="Grid"
+        roles "user"
+        set "table" "'orders'"
+        set "id" "'-'"
+        set "editId" "'-'"
+        set "filtered" "0"
+    }
+    action "open_create" description="navigate('edit') from a grid" {
+        move from="Grid" to="Create"
+        roles "user"
+        set "filtered" "0"
+    }
+    action "open_record" description="navigate('5') from a grid" {
+        move from="Grid" to="Record"
+        roles "user"
+        set "id" "'5'"
+        set "filtered" "0"
+    }
+    action "edit_record" description="navigate('edit/9') from a row" {
+        move from="Record" to="EditRow"
+        roles "user"
+        set "editId" "'9'"
+    }
+    action "close" description="navigate('..') from the add form or a row, '../..' from a row's edit form" {
+        move from="Create" to="Grid"
+        move from="Record" to="Grid" {
+            set "id" "'-'"
+        }
+        move from="EditRow" to="Record" {
+            set "editId" "'-'"
+        }
+        roles "user"
+    }
+    action "filter" description="navigate('?filter=x'): a query alone" {
+        move from="Start" to="Start"
+        move from="Grid" to="Grid"
+        roles "user"
+        set "filtered" "1"
+    }
+}
