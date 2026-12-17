@@ -1,6 +1,6 @@
 import React from 'react';
 import type { ComponentProps } from 'react';
-import { useContext, forwardRef, Children, isValidElement } from 'react';
+import { useCallback, useContext, forwardRef, Children, isValidElement } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import type { NavContext, RouteParams, SearchParams, NavigationObject } from './types.ts';
 import { combineRoutes } from './state/combineRoutes.ts';
@@ -33,26 +33,32 @@ export function useHistory(): readonly string[] {
     return pathState.history;
 }
 
+// The functions are stable for the provider's lifetime: a new one every render re-ran every effect and
+// memo that depends on it.
 export function useNavigate(): (url: string) => void {
     const dispatch = useContext(PathDispatchContext);
     if (!dispatch) {
         throw new Error('useNavigate must be used within a PathProvider');
     }
-    return (path: string) => dispatch(navigate(path));
+    return useCallback((path: string) => dispatch(navigate(path)), [dispatch]);
 }
 
 export function useNavigation(): NavigationObject {
     const dispatch = useContext(PathDispatchContext);
     const pathState = useContext(PathContext);
-    
+
     if (!dispatch || !pathState) {
         throw new Error('useNavigation must be used within a PathProvider');
     }
-    
+
+    const go = useCallback((path: string) => dispatch(navigate(path)), [dispatch]);
+    const goBack = useCallback((count: number = 1) => dispatch(back(count)), [dispatch]);
+    const goForward = useCallback((count: number = 1) => dispatch(forward(count)), [dispatch]);
+
     return {
-        navigate: (path: string) => dispatch(navigate(path)),
-        back: (count: number = 1) => dispatch(back(count)),
-        forward: (count: number = 1) => dispatch(forward(count)),
+        navigate: go,
+        back: goBack,
+        forward: goForward,
         hasBack: pathState.location < pathState.history.length,
         hasForward: pathState.location > 0,
         path: pathState.path,

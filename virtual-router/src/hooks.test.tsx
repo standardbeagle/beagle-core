@@ -291,3 +291,29 @@ test('hooks should maintain referential stability', () => {
   // Navigate function should be stable
   expect(nav1).toBe(nav2);
 });
+// Found by models/history.kdl: a new function every render re-ran every effect that depends on it.
+test('useNavigate returns the same function across renders', () => {
+  const { result, rerender } = renderHook(() => useNavigate(), { wrapper: createWrapper('/') });
+  const first = result.current;
+  rerender();
+  expect(result.current).toBe(first);
+});
+
+test('useNavigation keeps navigate, back and forward stable across renders', () => {
+  const { result, rerender } = renderHook(() => useNavigation(), { wrapper: createWrapper('/') });
+  const { navigate, back, forward } = result.current;
+  rerender();
+  expect(result.current.navigate).toBe(navigate);
+  expect(result.current.back).toBe(back);
+  expect(result.current.forward).toBe(forward);
+});
+
+test('forward after back is offered and works through useNavigation', () => {
+  const { result } = renderHook(() => useNavigation(), { wrapper: createWrapper('/') });
+  act(() => result.current.navigate('/a'));
+  act(() => result.current.back());
+  expect(result.current.hasForward).toBe(true);
+  act(() => result.current.forward());
+  expect(result.current.path).toBe('/a');
+  expect(result.current.hasForward).toBe(false);
+});

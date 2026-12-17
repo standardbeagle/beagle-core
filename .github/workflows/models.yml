@@ -1,0 +1,42 @@
+name: models
+
+# The lifecycle models: statewalk checks each model and runs it against the real hooks, through the
+# React-hooks driver kit vendored in tools/statewalk-react-hooks. Also the reducer's unit tests, which the
+# history model's findings are pinned by.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  models:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      # statewalk from source at a pinned commit (it is not on nuget.org yet).
+      - uses: actions/checkout@v4
+        with:
+          repository: standardbeagle/statewalk
+          ref: 2849e76ebc9f66d90321e05a411216e03525b73c
+          path: .statewalk-src
+      - name: statewalk
+        run: |
+          dotnet pack .statewalk-src/src/Statewalk -c Release -o .statewalk-src/nupkg
+          dotnet tool install -g Statewalk --add-source .statewalk-src/nupkg --prerelease
+          statewalk --version
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: virtual-router models and reducer
+        working-directory: virtual-router
+        run: npx vitest run models src/state/reducer.test.ts
