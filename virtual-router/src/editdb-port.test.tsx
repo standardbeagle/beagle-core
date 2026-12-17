@@ -13,6 +13,7 @@ import {
   useNavigation,
   useNavigationBlocker,
   useParams,
+  useRawParams,
   usePath,
   useSearchParams,
 } from './index';
@@ -256,3 +257,26 @@ describe('a nested PathProvider with join', () => {
   });
 });
 
+
+describe('raw parameters', () => {
+  // edit-db encodes each part of a composite key and joins them with '::'; decoding the segment before
+  // the split would turn an escaped ':' inside a part into a delimiter.
+  it('useRawParams gives the segment as written; useParams decodes it', () => {
+    let raw: Record<string, string | undefined> = {};
+    let decoded: Record<string, string | undefined> = {};
+    function Row() {
+      raw = useRawParams();
+      decoded = useParams();
+      return null;
+    }
+    render(
+      <PathProvider path="/orders/a%3A%3Ab::7">
+        <Routes match="best">
+          <Route path="/:table/:id" element={<Row />} />
+        </Routes>
+      </PathProvider>,
+    );
+    expect(raw.id).toBe('a%3A%3Ab::7');
+    expect(decoded.id).toBe('a::b::7');
+  });
+});
