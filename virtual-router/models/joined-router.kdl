@@ -1,0 +1,84 @@
+// An embedded app's router joined to its host's (PathProvider join), the way an editor sits inside a
+// host application. Either side can hold unsaved work, and whichever side holds it is asked before any
+// navigation, whoever starts it: the editor moving between its tables, or the host leaving the editor.
+// A held navigation waits for the user, who discards the work and goes, or stays.
+//   statewalk check joined-router.kdl
+model "joined-router"
+actor "user" role="user"
+
+machine "Router" {
+    state "None" unborn=#true
+    state "Orders" initial=#true observe="host at /db/orders; editor at /orders"
+    state "Customers" observe="host at /db/customers; editor at /customers"
+    state "Outside" terminal=#true observe="the host left the editor: host at /settings"
+    state "HeldCustomers" observe-as="Orders" description="the editor asked for /customers; a blocker holds it"
+    state "HeldOutside" observe-as="Orders" description="the host asked for /settings; a blocker holds it"
+    field "held" type="int" initial=0 observe="1 while a navigation waits for the user"
+    instance "r" initial="None"
+
+    action "mount" creates=#true {
+        move from="None" to="Orders"
+        roles "user"
+    }
+    action "editor_go" description="the editor navigates to /customers with nothing unsaved" {
+        move from="Orders" to="Customers"
+        roles "user"
+        requires "ed is Clean and hd is Clean"
+    }
+    action "editor_go_held" description="the editor navigates to /customers while work is unsaved" {
+        move from="Orders" to="HeldCustomers"
+        roles "user"
+        requires "ed is Dirty or hd is Dirty"
+        set "held" "1"
+    }
+    action "host_leave" description="the host navigates to /settings with nothing unsaved" {
+        move from="Orders" to="Outside"
+        move from="Customers" to="Outside"
+        roles "user"
+        requires "ed is Clean and hd is Clean"
+    }
+    action "host_leave_held" description="the host navigates to /settings while work is unsaved" {
+        move from="Orders" to="HeldOutside"
+        roles "user"
+        requires "ed is Dirty or hd is Dirty"
+        set "held" "1"
+    }
+    action "back" description="back, in the one shared history" {
+        move from="Customers" to="Orders"
+        roles "user"
+        requires "ed is Clean and hd is Clean"
+    }
+    action "discard" description="the user discards the unsaved work and goes" {
+        move from="HeldCustomers" to="Customers"
+        move from="HeldOutside" to="Outside"
+        roles "user"
+        set "held" "0"
+        effect instance="ed" from="Dirty" to="Clean"
+        effect instance="hd" from="Dirty" to="Clean"
+    }
+    action "stay" description="the user keeps editing" {
+        move from="HeldCustomers" to="Orders"
+        move from="HeldOutside" to="Orders"
+        roles "user"
+        set "held" "0"
+    }
+}
+
+// Unsaved work in the editor (ed) and in the host (hd).
+machine "Edits" {
+    state "Clean" initial=#true observe="nothing unsaved"
+    state "Dirty" observe="unsaved work: its blocker refuses any navigation"
+    instance "ed" initial="Clean"
+    instance "hd" initial="Clean"
+
+    action "edit" {
+        move from="Clean" to="Dirty"
+        roles "user"
+        requires "r in (Orders, Customers)"
+    }
+    action "save" {
+        move from="Dirty" to="Clean"
+        roles "user"
+        requires "r in (Orders, Customers)"
+    }
+}

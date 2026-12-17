@@ -1,14 +1,19 @@
 import React from 'react';
 import type { ComponentProps } from 'react';
-import { useCallback, useContext, forwardRef, Children, isValidElement } from 'react';
+import { useCallback, useContext, useMemo, forwardRef, Children, isValidElement } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import type { NavContext, RouteParams, SearchParams, NavigationObject } from './types.ts';
 import { combineRoutes } from './state/combineRoutes.ts';
 import { matchPath } from './state/matchPath.ts';
+import { selectRoute } from './state/selectRoute.ts';
 import { PathContext, PathDispatchContext, RouteContext } from './provider.tsx';
 import { navigate, back, forward } from './state/actions.ts';
 
-export { PathProvider } from './provider.tsx';
+export { PathProvider, useNavigationBlocker, useBlockedNavigation } from './provider.tsx';
+export type { NavigationBlocker, BlockedNavigation } from './provider.tsx';
+export { selectRoute, routeSpecificity } from './state/selectRoute.ts';
+export { matchPath } from './state/matchPath.ts';
+export { combinePaths } from './state/combinePaths.ts';
 export type { ConnectorProps } from './connectors/types';
 
 export function usePath(): string {
@@ -55,24 +60,34 @@ export function useNavigation(): NavigationObject {
     const goBack = useCallback((count: number = 1) => dispatch(back(count)), [dispatch]);
     const goForward = useCallback((count: number = 1) => dispatch(forward(count)), [dispatch]);
 
-    return {
+    // One object while the router state is unchanged: callers memoise on it.
+    const { path, history, location } = pathState;
+    return useMemo(() => ({
         navigate: go,
         back: goBack,
         forward: goForward,
-        hasBack: pathState.location < pathState.history.length,
-        hasForward: pathState.location > 0,
-        path: pathState.path,
-        history: pathState.history,
-        location: pathState.location,
-    };
+        hasBack: location < history.length,
+        hasForward: location > 0,
+        path,
+        history,
+        location,
+    }), [go, goBack, goForward, path, history, location]);
 }
 
-export function useParams(): RouteParams {
+export function useParams<T extends RouteParams = RouteParams>(): T {
     const routeContext = useContext(RouteContext);
     if (!routeContext) {
         throw new Error('useParams must be used within a PathProvider');
     }
-    return routeContext.data;
+    return routeContext.data as T;
+}
+
+/**
+ * The route's parameters as written in the path, not URL-decoded: for a parameter that carries its own
+ * encoding (an id joined from escaped parts), which a decode before the split would break.
+ */
+export function useRawParams<T extends RouteParams = RouteParams>(): T {
+    return (useContext(RouteContext).rawData ?? {}) as T;
 }
 
 export function useSearchParams(): SearchParams {
@@ -81,7 +96,8 @@ export function useSearchParams(): SearchParams {
         throw new Error('useSearchParams must be used within a PathProvider');
     }
     const { query, hash } = routeContext;
-    return { search: new URLSearchParams(query), hash, query };
+    // Keyed on the query string: a new URLSearchParams every render re-keys every memo built on it.
+    return useMemo(() => ({ search: new URLSearchParams(query), hash, query }), [query, hash]);
 }
 
 // Export error handling from ErrorContext
@@ -122,32 +138,51 @@ Link.displayName = 'Link';
 
 interface RoutesProps {
     children?: ReactNode;
+    /**
+     * 'all' (the default) renders every matching route, so a wildcard layout and its page layer.
+     * 'best' renders only the one most specific match, as React Router does: a literal segment wins over
+     * a `:param` ('/:table/edit' over '/:table/:id'), so a keyword is never read as a parameter. Use
+     * 'best' for sibling pages.
+     */
+    match?: 'best' | 'all';
 }
 
-export function Routes({ children }: RoutesProps): ReactElement {
+export function Routes({ children, match = 'all' }: RoutesProps): ReactElement {
     const routeContext = useContext(RouteContext);
     const pathContext = useContext(PathContext);
-    
+
     if (!routeContext || !pathContext) {
         throw new Error('Routes must be used within a PathProvider');
     }
-    
-    const result: RouteRenderData[] = [];
-    flattenActiveRoutes(result, children, routeContext.routePath, pathContext.path);
 
-    return (
-        <>
-            {result.map(({ children, match }, index) => (
-                <RouteContext.Provider key={index} value={{ ...match }}>
-                    {children}
-                </RouteContext.Provider>
-            ))}
-        </>
-    );
+    const routes: RouteRenderData[] = [];
+    flattenRoutes(routes, children, routeContext.routePath);
+
+    if (match === 'all') {
+        const active = routes
+            .map((route) => ({ ...route, match: matchPath(route.routePath, pathContext.path) }))
+            .filter((route) => route.match.isMatch);
+        return (
+            <>
+                {active.map(({ content, match }, index) => (
+                    <RouteContext.Provider key={index} value={{ ...match }}>
+                        {content}
+                    </RouteContext.Provider>
+                ))}
+            </>
+        );
+    }
+
+    const best = selectRoute(routes.map((route) => route.routePath), pathContext.path);
+    if (!best) return <></>;
+    const content = routes.find((route) => route.routePath === best.route)!.content;
+    return <RouteContext.Provider value={{ ...best.match }}>{content}</RouteContext.Provider>;
 }
 
 interface RouteProps {
     path: string;
+    /** What the route renders: `element`, or the Route's children when it has none. */
+    element?: ReactNode;
     children?: ReactNode;
 }
 
@@ -157,16 +192,15 @@ export function Route(_: RouteProps): ReactElement {
 
 interface RouteRenderData {
     routePath: string;
-    children: ReactNode;
-    match: any;
+    content: ReactNode;
 }
 
-function flattenActiveRoutes(result: RouteRenderData[], children: ReactNode, base: string, path: string) {
+function flattenRoutes(result: RouteRenderData[], children: ReactNode, base: string) {
     Children.forEach(children, (element) => {
         if (!isValidElement(element)) return;
 
         if (element.type === React.Fragment) {
-            flattenActiveRoutes(result, element.props.children, base, path);
+            flattenRoutes(result, (element.props as { children?: ReactNode }).children, base);
             return;
         }
 
@@ -174,14 +208,10 @@ function flattenActiveRoutes(result: RouteRenderData[], children: ReactNode, bas
         // whatever the path was.
         if (element.type !== Route) return;
 
-        const elementRoute = combineRoutes(base, element.props.path);
-        const match = matchPath(elementRoute, path);
-        if (match.isMatch) {
-            result.push({
-                routePath: elementRoute,
-                children: element.props.children, 
-                match 
-            });
-        }
+        const props = element.props as RouteProps;
+        result.push({
+            routePath: combineRoutes(base, props.path),
+            content: props.element !== undefined ? props.element : props.children,
+        });
     });
 }
