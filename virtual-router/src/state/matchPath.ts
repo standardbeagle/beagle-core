@@ -20,6 +20,7 @@ export const matchPath = (routePath: string, path: string): PathMatch => {
     }
 
     const data: RouteParams = {};
+    const rawData: RouteParams = {};
     for (let i = 0; i < routeSegments.length; ++i) {
         const routeSegment = routeSegments[i];
 
@@ -28,6 +29,7 @@ export const matchPath = (routePath: string, path: string): PathMatch => {
             return {
                 isMatch: true,
                 data,
+                rawData,
                 remainder: pathSegments.slice(i).join('/'),
                 path: '/' + pathSegments.slice(0, i).map(decode).join('/'),
                 query,
@@ -42,6 +44,7 @@ export const matchPath = (routePath: string, path: string): PathMatch => {
         // Handle parameter routes (e.g., :id)
         if (routeSegment.startsWith(':')) {
             data[routeSegment.substring(1)] = decode(pathSegment);
+            rawData[routeSegment.substring(1)] = pathSegment;
             continue;
         }
 
@@ -51,7 +54,7 @@ export const matchPath = (routePath: string, path: string): PathMatch => {
 
     // Every route segment matched; the path may not be longer than the route.
     if (pathSegments.length > routeSegments.length) return noMatch(normalizedRoutePath);
-    return { isMatch: true, data, remainder: "", path: whole, query, hash, routePath: normalizedRoutePath };
+    return { isMatch: true, data, rawData, remainder: "", path: whole, query, hash, routePath: normalizedRoutePath };
 }
 
 const noMatch = (routePath: string): PathMatch => ({

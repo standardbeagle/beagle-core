@@ -14,7 +14,10 @@ export interface RouteParams {
 
 export interface PathData {
     readonly routePath: string;
+    /** The route's parameters, URL-decoded. */
     readonly data: RouteParams;
+    /** The same parameters as written in the path, not decoded. */
+    readonly rawData?: RouteParams;
     readonly hash: string;
     readonly query: string;
 }

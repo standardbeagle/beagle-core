@@ -82,6 +82,14 @@ export function useParams<T extends RouteParams = RouteParams>(): T {
     return routeContext.data as T;
 }
 
+/**
+ * The route's parameters as written in the path, not URL-decoded: for a parameter that carries its own
+ * encoding (an id joined from escaped parts), which a decode before the split would break.
+ */
+export function useRawParams<T extends RouteParams = RouteParams>(): T {
+    return (useContext(RouteContext).rawData ?? {}) as T;
+}
+
 export function useSearchParams(): SearchParams {
     const routeContext = useContext(RouteContext);
     if (!routeContext) {

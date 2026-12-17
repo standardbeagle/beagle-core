@@ -54,6 +54,12 @@ Returns route parameters extracted from the current matched path. Must be inside
 const { id } = useParams(); // "42"
 ```
 
+### `useRawParams()`
+
+The route's parameters as written in the path, without URL-decoding: for a parameter that carries its
+own encoding, such as an id joined from escaped parts (`a%3A%3Ab::7`), where decoding first would turn
+an escaped delimiter into a real one. `useParams()` decodes.
+
 ### `useSearchParams()`
 
 Returns query string and hash from the current path.
