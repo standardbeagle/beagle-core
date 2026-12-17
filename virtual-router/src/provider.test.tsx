@@ -1,6 +1,6 @@
 import { test, expect, vi } from 'vitest';
 import { render, screen, act } from '@testing-library/react';
-import { useContext } from 'react';
+import { memo, useContext } from 'react';
 import { PathProvider, PathContext, PathDispatchContext, RouteContext } from './provider';
 import { defaultState, defaultRoute } from './state/reducer';
 import { navigate } from './state/actions';
@@ -33,7 +33,8 @@ test('PathProvider should provide default context values when no path prop', () 
   expect(screen.getByTestId('history').textContent).toBe('[]');
   expect(screen.getByTestId('location').textContent).toBe('0');
   expect(screen.getByTestId('dispatch').textContent).toBe('dispatch-exists');
-  expect(JSON.parse(screen.getByTestId('route').textContent!)).toEqual(defaultRoute);
+  // The provider's route context also carries the parsed path.
+  expect(JSON.parse(screen.getByTestId('route').textContent!)).toEqual({ ...defaultRoute, path: '/' });
 });
 
 test('PathProvider should use provided path prop', () => {
@@ -115,11 +116,13 @@ test('PathProvider should handle empty string path as default', () => {
 test('PathProvider should memoize context values to prevent unnecessary re-renders', () => {
   const renderSpy = vi.fn();
 
-  function SpyComponent() {
+  // memo: the parent's re-render re-renders a plain child whatever the context does; only a memoised
+  // child shows whether the context value changed.
+  const SpyComponent = memo(function SpyComponent() {
     const pathState = useContext(PathContext);
     renderSpy(pathState);
     return <div>{pathState.path}</div>;
-  }
+  });
 
   const { rerender } = render(
     <PathProvider path="/test">

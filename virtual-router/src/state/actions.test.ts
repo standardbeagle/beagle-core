@@ -67,9 +67,11 @@ test('back action should accept custom count', () => {
     payload: 5,
   });
 
+  // The creators clamp a count below 1 to 1 (as the reducer does): back(0) is a step back, never a
+  // no-op that looks like one.
   expect(back(0)).toEqual({
     type: 'BACK',
-    payload: 0,
+    payload: 1,
   });
 });
 
@@ -92,9 +94,11 @@ test('forward action should accept custom count', () => {
     payload: 10,
   });
 
+  // The creators clamp a count below 1 to 1 (as the reducer does): back(0) is a step back, never a
+  // no-op that looks like one.
   expect(forward(0)).toEqual({
     type: 'FORWARD',
-    payload: 0,
+    payload: 1,
   });
 });
 
@@ -124,15 +128,15 @@ test('edge cases for action creators', () => {
     payload: '',
   });
 
-  // Negative numbers for back/forward
+  // Negative numbers for back/forward clamp to 1
   expect(back(-1)).toEqual({
     type: 'BACK',
-    payload: -1,
+    payload: 1,
   });
 
   expect(forward(-1)).toEqual({
     type: 'FORWARD',
-    payload: -1,
+    payload: 1,
   });
 
   // Very large numbers

@@ -22,7 +22,11 @@ function RouteStateDisplay() {
   return (
     <div>
       <div data-testid="current-path">{path}</div>
-      <div data-testid="query-params">{JSON.stringify(Object.fromEntries(search))}</div>
+      {/* Every value of a repeated key, not only the last one Object.fromEntries keeps. */}
+      <div data-testid="query-params">{JSON.stringify(Object.fromEntries([...new Set(search.keys())].map((k) => {
+        const all = search.getAll(k);
+        return [k, all.length > 1 ? all : all[0]];
+      })))}</div>
       <div data-testid="form-data">{formData ? JSON.stringify(formData) : 'null'}</div>
     </div>
   );

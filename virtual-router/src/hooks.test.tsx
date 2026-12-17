@@ -216,18 +216,19 @@ test('useSearchParams should handle complex query strings', () => {
   });
 });
 
-test('useRouteError should return empty object', () => {
+test('useRouteError returns null outside an ErrorProvider', () => {
   const { result } = renderHook(() => useRouteError(), {
     wrapper: createWrapper(),
   });
 
-  expect(result.current).toEqual({});
+  expect(result.current).toBeNull();
 });
 
-test('hooks should throw error when used outside PathProvider', () => {
-  expect(() => {
-    renderHook(() => useHistory());
-  }).toThrow('useHistory must be used within a PathProvider');
+test('hooks that need a dispatch throw outside PathProvider; the rest read the defaults', () => {
+  // useHistory, useParams and useSearchParams read contexts that have defaults, as usePath does.
+  expect(renderHook(() => useHistory()).result.current).toEqual([]);
+  expect(renderHook(() => useParams()).result.current).toEqual({});
+  expect(renderHook(() => useSearchParams()).result.current.query).toBe('');
 
   expect(() => {
     renderHook(() => useNavigate());
@@ -237,13 +238,6 @@ test('hooks should throw error when used outside PathProvider', () => {
     renderHook(() => useNavigation());
   }).toThrow('useNavigation must be used within a PathProvider');
 
-  expect(() => {
-    renderHook(() => useParams());
-  }).toThrow('useParams must be used within a PathProvider');
-
-  expect(() => {
-    renderHook(() => useSearchParams());
-  }).toThrow('useSearchParams must be used within a PathProvider');
 });
 
 test('navigation methods should handle edge cases', () => {
@@ -290,4 +284,30 @@ test('hooks should maintain referential stability', () => {
 
   // Navigate function should be stable
   expect(nav1).toBe(nav2);
+});
+// Found by models/history.kdl: a new function every render re-ran every effect that depends on it.
+test('useNavigate returns the same function across renders', () => {
+  const { result, rerender } = renderHook(() => useNavigate(), { wrapper: createWrapper('/') });
+  const first = result.current;
+  rerender();
+  expect(result.current).toBe(first);
+});
+
+test('useNavigation keeps navigate, back and forward stable across renders', () => {
+  const { result, rerender } = renderHook(() => useNavigation(), { wrapper: createWrapper('/') });
+  const { navigate, back, forward } = result.current;
+  rerender();
+  expect(result.current.navigate).toBe(navigate);
+  expect(result.current.back).toBe(back);
+  expect(result.current.forward).toBe(forward);
+});
+
+test('forward after back is offered and works through useNavigation', () => {
+  const { result } = renderHook(() => useNavigation(), { wrapper: createWrapper('/') });
+  act(() => result.current.navigate('/a'));
+  act(() => result.current.back());
+  expect(result.current.hasForward).toBe(true);
+  act(() => result.current.forward());
+  expect(result.current.path).toBe('/a');
+  expect(result.current.hasForward).toBe(false);
 });

@@ -1,7 +1,11 @@
 export interface NavContext {
     readonly path: string;
+    /** Earlier paths, newest first. At `location` L > 0 the current path is history[L - 1]. */
     readonly history: readonly string[];
+    /** How many steps back from the newest entry the router is. */
     readonly location: number;
+    /** The newest entry's path while the router is moved back from it (location > 0), for forward. */
+    readonly head?: string;
 }
 
 export interface RouteParams {
@@ -10,7 +14,10 @@ export interface RouteParams {
 
 export interface PathData {
     readonly routePath: string;
+    /** The route's parameters, URL-decoded. */
     readonly data: RouteParams;
+    /** The same parameters as written in the path, not decoded. */
+    readonly rawData?: RouteParams;
     readonly hash: string;
     readonly query: string;
 }

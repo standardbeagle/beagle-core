@@ -1,13 +1,39 @@
-import { useReducer, createContext, useMemo, useEffect, useRef, ReactNode, Dispatch} from 'react';
+import { useReducer, createContext, useCallback, useContext, useLayoutEffect, useMemo, useEffect, useRef, useState, ReactNode, Dispatch } from 'react';
 import { reducer } from './state/reducer';
-import { RouteContextData, Action } from './types';
+import { RouteContextData, Action, NavContext } from './types';
 import { defaultState, defaultRoute } from './state/reducer';
 import { matchPath } from './state/matchPath';
+import { combinePaths } from './state/combinePaths';
 import { createSyncAction } from './state/actions';
 
 export const PathContext = createContext(defaultState);
 export const PathDispatchContext = createContext<Dispatch<Action<any>> | null>(null);
 export const RouteContext = createContext<RouteContextData>(defaultRoute);
+
+/**
+ * Asked before every navigation with the path it would land on and the current one. Returns the
+ * sentence to confirm with when the move would lose something (unsaved work), or null to let it through.
+ */
+export type NavigationBlocker = (nextPath: string, currentPath: string) => string | null;
+
+/** A navigation a blocker held: the app shows `message` and calls proceed or cancel. */
+export interface BlockedNavigation {
+    readonly message: string;
+    readonly nextPath: string;
+    proceed(): void;
+    cancel(): void;
+}
+
+/** What a nested provider, and the blocker hooks, need from the router they sit in. */
+interface RouterHandle {
+    readonly state: NavContext;
+    /** Navigates after asking the blockers. */
+    readonly dispatch: (action: Action<any>) => void;
+    readonly register: (blocker: NavigationBlocker) => () => void;
+    readonly held: BlockedNavigation | null;
+}
+
+const RouterContext = createContext<RouterHandle | null>(null);
 
 interface PathProviderProps {
     path: string;
@@ -15,13 +41,20 @@ interface PathProviderProps {
     basePath?: string;
     externalPath?: string;
     onChange?: (path: string) => void;
+    /**
+     * Inside another PathProvider, join its router instead of keeping one of its own: this provider's
+     * location is the parent's under `basePath` (by default, the prefix of the parent's route it renders
+     * in), its navigate, back and forward move the parent, and its blockers are asked about the parent's
+     * navigations too. With no PathProvider above it, it keeps its own router as usual, starting at `path`.
+     */
+    join?: boolean;
 }
 
 function stripBasePath(basePath: string, fullPath: string): string {
     if (!basePath || basePath === '/') return fullPath;
-    if (fullPath.startsWith(basePath)) {
+    if (fullPath === basePath || fullPath.startsWith(basePath + '/') || fullPath.startsWith(basePath + '?') || fullPath.startsWith(basePath + '#')) {
         const stripped = fullPath.slice(basePath.length);
-        return stripped === '' ? '/' : stripped;
+        return stripped === '' || stripped.startsWith('?') || stripped.startsWith('#') ? '/' + stripped : stripped;
     }
     return fullPath;
 }
@@ -29,18 +62,86 @@ function stripBasePath(basePath: string, fullPath: string): string {
 function prependBasePath(basePath: string, internalPath: string): string {
     if (!basePath || basePath === '/') return internalPath;
     if (internalPath === '/') return basePath;
+    if (internalPath.startsWith('/?') || internalPath.startsWith('/#')) return basePath + internalPath.slice(1);
     return basePath + internalPath;
 }
 
-export function PathProvider({ path, children, basePath = '/', externalPath, onChange }: PathProviderProps) {
+export function PathProvider(props: PathProviderProps) {
+    const parent = useContext(RouterContext);
+    const route = useContext(RouteContext);
+    if (props.join && parent) {
+        // The base is where this provider sits in the parent: given, or the prefix the parent's route matched.
+        const base = props.basePath && props.basePath !== '/'
+            ? props.basePath
+            : route.routePath.endsWith('*') && route.routePath !== '*' ? (route as RouteContextData & { path?: string }).path ?? '/' : '/';
+        return <JoinedProvider parent={parent} base={base} initialPath={props.path}>{props.children}</JoinedProvider>;
+    }
+    return <OwnProvider {...props} />;
+}
+
+function useBlockers() {
+    const blockers = useRef(new Set<{ blocker: NavigationBlocker }>());
+    // Each registration is its own entry: two components passing the same function each keep theirs.
+    const register = useCallback((blocker: NavigationBlocker) => {
+        const entry = { blocker };
+        blockers.current.add(entry);
+        return () => { blockers.current.delete(entry); };
+    }, []);
+    const ask = useCallback((next: string, current: string): string | null => {
+        for (const { blocker } of blockers.current) {
+            const message = blocker(next, current);
+            if (message) return message;
+        }
+        return null;
+    }, []);
+    return { register, ask };
+}
+
+function OwnProvider({ path, children, basePath = '/', externalPath, onChange }: PathProviderProps) {
     const initialState = useMemo(() =>
         path ? { path: path, history: [], location: 0 } : defaultState,
         [path]
     );
 
-    const [state, dispatch] = useReducer(reducer, initialState);
+    const [state, rawDispatch] = useReducer(reducer, initialState);
     const isExternalSyncRef = useRef(false);
     const prevPathRef = useRef(state.path);
+
+    // The state a navigation is judged against: kept current between a dispatch and the next render.
+    const stateRef = useRef<NavContext>(state);
+    useLayoutEffect(() => { stateRef.current = state; }, [state]);
+
+    const { register, ask } = useBlockers();
+    const [held, setHeld] = useState<{ action: Action<any>; message: string; nextPath: string } | null>(null);
+
+    const apply = useCallback((action: Action<any>) => {
+        stateRef.current = reducer(stateRef.current, action);
+        rawDispatch(action);
+    }, []);
+
+    // Every navigation asks the blockers first; one that refuses holds the navigation for the app.
+    const dispatch = useCallback((action: Action<any>) => {
+        const current = stateRef.current;
+        const next = reducer(current, action).path;
+        if (next !== current.path) {
+            const message = ask(next, current.path);
+            if (message) {
+                setHeld({ action, message, nextPath: next });
+                return;
+            }
+        }
+        apply(action);
+    }, [ask, apply]);
+
+    const blocked = useMemo<BlockedNavigation | null>(() => held && {
+        message: held.message,
+        nextPath: held.nextPath,
+        proceed: () => {
+            setHeld(null);
+            apply(held.action);
+        },
+        cancel: () => setHeld(null),
+    }, [held, apply]);
 
     // Sync from external router → internal state
     useEffect(() => {
@@ -48,7 +149,7 @@ export function PathProvider({ path, children, basePath = '/', externalPath, onC
         const internalPath = stripBasePath(basePath, externalPath);
         if (internalPath !== state.path) {
             isExternalSyncRef.current = true;
-            dispatch(createSyncAction(internalPath) as Action<any>);
+            apply(createSyncAction(internalPath) as Action<any>);
         }
     }, [externalPath, basePath]);
 
@@ -67,7 +168,6 @@ export function PathProvider({ path, children, basePath = '/', externalPath, onC
 
     // Memoize context values to prevent unnecessary re-renders
     const pathContextValue = useMemo(() => state, [state.path, state.history, state.location]);
-    const dispatchContextValue = useMemo(() => dispatch, [dispatch]);
     const routeContextValue = useMemo(() => {
         // Parse the current path to extract query, hash, etc.
         const match = matchPath('*', state.path);
@@ -79,14 +179,102 @@ export function PathProvider({ path, children, basePath = '/', externalPath, onC
             path: match.path
         };
     }, [state.path]);
+    const handle = useMemo<RouterHandle>(() => ({ state, dispatch, register, held: blocked }), [state, dispatch, register, blocked]);
 
     return (
-        <PathContext.Provider value={pathContextValue}>
-            <PathDispatchContext.Provider value={dispatchContextValue}>
-                <RouteContext.Provider value={routeContextValue}>
-                    {children}
-                </RouteContext.Provider>
-            </PathDispatchContext.Provider>
-        </PathContext.Provider>
+        <RouterContext.Provider value={handle}>
+            <PathContext.Provider value={pathContextValue}>
+                <PathDispatchContext.Provider value={dispatch}>
+                    <RouteContext.Provider value={routeContextValue}>
+                        {children}
+                    </RouteContext.Provider>
+                </PathDispatchContext.Provider>
+            </PathContext.Provider>
+        </RouterContext.Provider>
     );
 }
+
+/**
+ * A provider that is a view of its parent's router under `base`: no history of its own, so back and
+ * forward are the parent's, and nothing has to be kept in sync.
+ */
+function JoinedProvider({ parent, base, initialPath, children }: { parent: RouterHandle; base: string; initialPath: string; children: ReactNode }) {
+    const strip = useCallback((full: string) => stripBasePath(base, full), [base]);
+    const parentState = parent.state;
+    const state = useMemo<NavContext>(() => ({
+        path: strip(parentState.path),
+        history: parentState.history.map(strip),
+        location: parentState.location,
+        head: parentState.head === undefined ? undefined : strip(parentState.head),
+    }), [parentState, strip]);
+
+    const stateRef = useRef(state);
+    stateRef.current = state;
+    const parentDispatch = parent.dispatch;
+
+    // A navigate resolves against this provider's path and moves the parent; back and forward are the
+    // parent's own.
+    const dispatch = useCallback((action: Action<any>) => {
+        if (action.type === 'NAVIGATE' || action.type === 'SYNC') {
+            const next = combinePaths(stateRef.current.path, action.payload as string);
+            parentDispatch({ type: action.type, payload: prependBasePath(base, next) });
+            return;
+        }
+        parentDispatch(action);
+    }, [parentDispatch, base]);
+
+    // A starting path, when the parent is at this provider's root: the embedding's initial location.
+    useEffect(() => {
+        if (initialPath && initialPath !== '/' && stateRef.current.path === '/') {
+            parentDispatch(createSyncAction(prependBasePath(base, initialPath)) as Action<any>);
+        }
+        // Mount only: later changes to the starting path are not navigations.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    // Blockers are asked about the parent's navigations, in this provider's paths.
+    const parentRegister = parent.register;
+    const register = useCallback((blocker: NavigationBlocker) =>
+        parentRegister((next, current) => blocker(strip(next), strip(current))), [parentRegister, strip]);
+
+    const held = useMemo<BlockedNavigation | null>(() => parent.held && {
+        message: parent.held.message,
+        nextPath: strip(parent.held.nextPath),
+        proceed: parent.held.proceed,
+        cancel: parent.held.cancel,
+    }, [parent.held, strip]);
+
+    const routeContextValue = useMemo(() => {
+        const match = matchPath('*', state.path);
+        return { routePath: '*', data: {}, query: match.query, hash: match.hash, path: match.path };
+    }, [state.path]);
+    const handle = useMemo<RouterHandle>(() => ({ state, dispatch, register, held }), [state, dispatch, register, held]);
+
+    return (
+        <RouterContext.Provider value={handle}>
+            <PathContext.Provider value={state}>
+                <PathDispatchContext.Provider value={dispatch}>
+                    <RouteContext.Provider value={routeContextValue}>
+                        {children}
+                    </RouteContext.Provider>
+                </PathDispatchContext.Provider>
+            </PathContext.Provider>
+        </RouterContext.Provider>
+    );
+}
+
+/**
+ * Asks `blocker` before every navigation while the calling component is mounted, including the
+ * navigations of a router this one has joined. Pass a stable function that reads current state.
+ */
+export function useNavigationBlocker(blocker: NavigationBlocker): void {
+    const router = useContext(RouterContext);
+    const register = router?.register;
+    useEffect(() => register?.(blocker), [register, blocker]);
+}
+
+/** The navigation a blocker is holding, for the app to confirm or cancel; null when none is. */
+export function useBlockedNavigation(): BlockedNavigation | null {
+    return useContext(RouterContext)?.held ?? null;
+}
+
