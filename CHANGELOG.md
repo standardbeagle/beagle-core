@@ -3,6 +3,37 @@
 Both packages, `@standardbeagle/virtual-router` and `@standardbeagle/data-router`, share one version
 (`scripts/version.sh`).
 
+## 1.4.0 (2026-12-17)
+
+### data-router
+
+Every fix below came from statewalk lifecycle models of the hooks (`data-router/models`), each pinned
+by a test that failed first.
+
+Fixes:
+- **The latest fetch wins.** An older fetch answering after a refetch no longer replaces the newer
+  answer: an answer lands only while its request is the current one.
+- **`cancel()` cancels.** It aborts the fetch, ends loading, and the late answer is ignored. It used to
+  pass a request id to a queue keyed by command id, so nothing stopped.
+- **Optimistic changes are layers.** Of two overlapping optimistic mutations, one settling no longer
+  erases the other's pending change; each is kept as an update over the last confirmed value.
+- **useOptimisticUpdates** gives each update its own id, so `rollbackAll` and `optimisticUpdateIds`
+  work, and a list rollback keeps later additions.
+- **Nothing runs after unmount.** A retry waiting in useAsyncData, useAsyncBatch or useAsyncMutation
+  stops; useAutoInvalidation's debounce debounces, and its timer is cleared.
+- **`cacheTime: 0`** drops the data at unmount, not as soon as it arrives.
+- **Mutations** keep their own retry counts, and a failing fire-and-forget `mutate()` no longer leaves an
+  unhandled rejection.
+- **Navigation** gets virtual-router 1.3's history fixes (forward reaches the newest entry; navigate after
+  back keeps the older history) and stable navigate functions.
+
+Additions (all optional): the fetcher receives an `AbortSignal`; `apply` takes an updater; `ASYNC_START`
+takes an optional updater; `DataContext` gains `optimisticBase` and `head`.
+
+### virtual-router
+
+No changes.
+
 ## 1.3.0 (2026-12-17)
 
 ### virtual-router
