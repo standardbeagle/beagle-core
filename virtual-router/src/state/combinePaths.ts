@@ -1,16 +1,22 @@
 export const combinePaths = (current: string, newPath: string): string => {
-    // Handle empty or undefined paths
+    // An empty target is the current location, query included (as an empty href is)
     if (!newPath || newPath === '') {
-        return current || '/';
+        return normalizePath(current || '/');
     }
-    
+
     // If new path is absolute, return it directly (after normalizing)
     if (newPath.startsWith('/')) {
         return normalizePath(newPath);
     }
-    
+
     // Extract base path (remove query params and hash)
     const [currentBase] = (current || '/').split(/[?#]/);
+
+    // A query or hash alone replaces the current one on the same path; joined as a segment it made
+    // '/a/b/c/?x=1', a path no route matches.
+    if (newPath.startsWith('?') || newPath.startsWith('#')) {
+        return normalizePath(currentBase) + newPath;
+    }
     return mergePaths(currentBase, newPath);
 }
 
@@ -63,9 +69,12 @@ const normalizePath = (path: string): string => {
     // Remove duplicate slashes
     path = path.replace(/\/+/g, '/');
     
-    // Remove trailing slash unless it's the root
-    if (path.length > 1 && path.endsWith('/')) {
-        path = path.slice(0, -1);
+    // Remove a trailing slash from the path part unless it's the root
+    const cut = path.search(/[?#]/);
+    const base = cut === -1 ? path : path.slice(0, cut);
+    const rest = cut === -1 ? '' : path.slice(cut);
+    if (base.length > 1 && base.endsWith('/')) {
+        path = base.slice(0, -1) + rest;
     }
     
     return path;

@@ -51,9 +51,10 @@ test('should combine paths  a/b/c?test=3 ?oh=yeah', () => {
     expect(newPath).toBe('/a/b/c?oh=yeah');
 });
 
-test('should combine paths  a/b/c?test=3 d/e/f', () => { 
+test('should combine paths  a/b/c?test=3 and an empty target: the current location, query kept', () => { 
+    // An empty href is the current location, query included; only the leading slash is normalised.
     const newPath = combinePaths('a/b/c?test=3', '');
-    expect(newPath).toBe('/a/b/c');
+    expect(newPath).toBe('/a/b/c?test=3');
 });
 
 test('should combine paths  a/b/c ../d/e/f', () => { 
