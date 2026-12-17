@@ -1,4 +1,4 @@
-import { useContext } from 'react';
+import { useCallback, useContext } from 'react';
 import { DataContext, DataDispatchContext } from '../provider';
 import { NavigationObject } from '../types';
 import { navigate, back, forward } from '../state/actions';
@@ -8,7 +8,8 @@ export function useNavigate(): (xpath: string) => void {
     if (!dispatch) {
         throw new Error('useNavigate must be used within a DataProvider');
     }
-    return (xpath: string) => dispatch(navigate(xpath));
+    // Stable for the provider's lifetime: a new function every render re-ran every effect using it.
+    return useCallback((xpath: string) => dispatch(navigate(xpath)), [dispatch]);
 }
 
 export function useNavigation(): NavigationObject {
@@ -18,11 +19,15 @@ export function useNavigation(): NavigationObject {
     if (!dispatch || !dataState) {
         throw new Error('useNavigation must be used within a DataProvider');
     }
+
+    const go = useCallback((xpath: string) => dispatch(navigate(xpath)), [dispatch]);
+    const goBack = useCallback((count: number = 1) => dispatch(back(count)), [dispatch]);
+    const goForward = useCallback((count: number = 1) => dispatch(forward(count)), [dispatch]);
     
     return {
-        navigate: (xpath: string) => dispatch(navigate(xpath)),
-        back: (count: number = 1) => dispatch(back(count)),
-        forward: (count: number = 1) => dispatch(forward(count)),
+        navigate: go,
+        back: goBack,
+        forward: goForward,
         hasBack: dataState.location < dataState.history.length,
         hasForward: dataState.location > 0,
         xpath: dataState.xpath,

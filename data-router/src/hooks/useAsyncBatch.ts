@@ -76,10 +76,19 @@ export function useAsyncBatch(
         commandQueueRef.current.updateQueue(dataState.commandQueue);
     }
 
-    // Cleanup on unmount
+    const aliveRef = useRef(true);
+
+    // The queue lives as long as the component: a StrictMode remount gets a new one, not the destroyed
+    // one, and a retry waiting when the component unmounts does not run.
     useEffect(() => {
-        return () => { commandQueueRef.current?.destroy(); };
-    }, []);
+        aliveRef.current = true;
+        if (!commandQueueRef.current) commandQueueRef.current = new CommandQueueManager(dispatch, concurrency);
+        return () => {
+            aliveRef.current = false;
+            commandQueueRef.current?.destroy();
+            commandQueueRef.current = undefined;
+        };
+    }, [dispatch, concurrency]);
 
     const executeOperation = useCallback(async (
         operation: BatchOperation,
@@ -105,10 +114,10 @@ export function useAsyncBatch(
         } catch (error) {
             const errorInstance = error instanceof Error ? error : new Error(String(error));
             
-            if (retryAttempt < retryCount) {
+            if (retryAttempt < retryCount && aliveRef.current) {
                 const delay = retryDelay * Math.pow(2, retryAttempt);
                 await new Promise(resolve => setTimeout(resolve, delay));
-                return executeOperation(operation, retryAttempt + 1);
+                if (aliveRef.current) return executeOperation(operation, retryAttempt + 1);
             }
             
             dispatch(asyncError(absoluteXPath, requestId, errorInstance, false));

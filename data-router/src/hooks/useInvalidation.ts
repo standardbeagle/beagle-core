@@ -38,9 +38,14 @@ export function useInvalidation(): InvalidationResult {
         commandQueueRef.current?.updateQueue(dataState.commandQueue);
     }, [dataState.commandQueue]);
 
+    // The queue lives as long as the component: a StrictMode remount gets a new one, not the destroyed one.
     useEffect(() => {
-        return () => { commandQueueRef.current?.destroy(); };
-    }, []);
+        if (!commandQueueRef.current) commandQueueRef.current = new CommandQueueManager(dispatch);
+        return () => {
+            commandQueueRef.current?.destroy();
+            commandQueueRef.current = undefined;
+        };
+    }, [dispatch]);
 
     const invalidate = useCallback((xpath: string, config: InvalidationConfig = {}) => {
         const {
@@ -214,20 +219,27 @@ export function useAutoInvalidation(
     const { invalidateMany } = useInvalidation();
     const { debounceMs = 100, onInvalidate, ...invalidationConfig } = config;
 
-    const debouncedInvalidate = useCallback(
-        (() => {
-            let timeoutId: NodeJS.Timeout;
-            
-            return (paths: string[]) => {
-                clearTimeout(timeoutId);
-                timeoutId = setTimeout(() => {
-                    invalidateMany(paths, invalidationConfig);
-                    onInvalidate?.(paths);
-                }, debounceMs);
-            };
-        })(),
-        [invalidateMany, invalidationConfig, debounceMs, onInvalidate]
-    );
+    // One timer for the component's lifetime. The debounce used to be rebuilt on every render (its
+    // config object is new each render), so triggers across renders each fired, and the timer pending
+    // at unmount fired after it.
+    const timerRef = useRef<ReturnType<typeof setTimeout>>();
+    const latest = useRef({ invalidateMany, invalidationConfig, debounceMs, onInvalidate });
+    latest.current = { invalidateMany, invalidationConfig, debounceMs, onInvalidate };
+
+    useEffect(() => () => {
+        if (timerRef.current !== undefined) clearTimeout(timerRef.current);
+        timerRef.current = undefined;
+    }, []);
+
+    const debouncedInvalidate = useCallback((paths: string[]) => {
+        if (timerRef.current !== undefined) clearTimeout(timerRef.current);
+        timerRef.current = setTimeout(() => {
+            timerRef.current = undefined;
+            const { invalidateMany: run, invalidationConfig: cfg, onInvalidate: done } = latest.current;
+            run(paths, cfg);
+            done?.(paths);
+        }, latest.current.debounceMs);
+    }, []);
 
     return {
         trigger: () => debouncedInvalidate(dependencies),

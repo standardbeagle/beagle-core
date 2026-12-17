@@ -10,13 +10,19 @@ export interface OptimisticUpdateConfig<T = any> {
 }
 
 export interface OptimisticUpdateResult<T = any> {
-    apply: (newData: T) => string;
+    /** Applies a value, or an updater over the current value (re-applied when an earlier change settles). */
+    apply: (newData: T | ((current: T) => T)) => string;
     rollback: (updateId: string) => void;
     commit: (updateId: string) => void;
     rollbackAll: () => void;
     getOriginalData: (updateId: string) => T | undefined;
     hasOptimisticUpdates: boolean;
     optimisticUpdateIds: string[];
+}
+
+/** An optimistic id is `${updateId}_${xpath}`; the update id itself holds underscores ('req_<time>_<rand>'). */
+function updateIdOf(optimisticId: string, xpath: string): string {
+    return optimisticId.slice(0, optimisticId.length - xpath.length - 1);
 }
 
 export function useOptimisticUpdates<T = any>(
@@ -37,7 +43,9 @@ export function useOptimisticUpdates<T = any>(
 
     const absoluteXPath = combineXPaths(dataState.xpath, xpath);
 
-    const apply = useCallback((newData: T): string => {
+    // A value, or an updater over the current value. An updater is re-applied when an earlier change
+    // settles under it, so rolling one change back keeps the later ones.
+    const apply = useCallback((newData: T | ((current: T) => T)): string => {
         const updateId = generateRequestId();
         
         dispatch({
@@ -47,7 +55,9 @@ export function useOptimisticUpdates<T = any>(
                 requestId: updateId,
                 operation: 'mutate',
                 priority: 'normal',
-                optimisticData: newData
+                ...(typeof newData === 'function'
+                    ? { optimisticApply: newData as (current: T) => T }
+                    : { optimisticData: newData })
             }
         });
         
@@ -76,25 +86,29 @@ export function useOptimisticUpdates<T = any>(
         const optimisticUpdate = dataState.optimisticUpdates[optimisticId];
         
         if (optimisticUpdate) {
+            // Committing makes this change part of the base: applied to the base, not the value it saw.
+            const base = dataState.optimisticBase && absoluteXPath in dataState.optimisticBase
+                ? dataState.optimisticBase[absoluteXPath]
+                : getDataAtXPath(optimisticUpdate.originalData, absoluteXPath);
+            const committed = optimisticUpdate.apply ? optimisticUpdate.apply(base) : optimisticUpdate.optimisticData;
             dispatch({
                 type: 'ASYNC_SUCCESS',
                 payload: {
                     xpath: absoluteXPath,
                     requestId: updateId,
-                    data: optimisticUpdate.optimisticData,
+                    data: committed,
                     timestamp: Date.now()
                 }
             });
             
-            onCommit?.(optimisticUpdate.optimisticData);
+            onCommit?.(committed);
         }
-    }, [absoluteXPath, dataState.optimisticUpdates, dispatch, onCommit]);
+    }, [absoluteXPath, dataState.optimisticUpdates, dataState.optimisticBase, dispatch, onCommit]);
 
     const rollbackAll = useCallback(() => {
         Object.entries(dataState.optimisticUpdates).forEach(([optimisticId, update]) => {
             if (update.xpath === absoluteXPath) {
-                const updateId = optimisticId.split('_')[0];
-                rollback(updateId);
+                rollback(updateIdOf(optimisticId, absoluteXPath));
             }
         });
     }, [dataState.optimisticUpdates, absoluteXPath, rollback]);
@@ -106,9 +120,9 @@ export function useOptimisticUpdates<T = any>(
         return optimisticUpdate ? getDataAtXPath(optimisticUpdate.originalData, absoluteXPath) : undefined;
     }, [dataState.optimisticUpdates, absoluteXPath]);
 
-    const optimisticUpdateIds = Object.keys(dataState.optimisticUpdates)
-        .filter(id => id.endsWith(`_${absoluteXPath}`))
-        .map(id => id.split('_')[0]);
+    const optimisticUpdateIds = Object.values(dataState.optimisticUpdates)
+        .filter(update => update.xpath === absoluteXPath)
+        .map(update => updateIdOf(update.id, absoluteXPath));
 
     return {
         apply,
@@ -135,24 +149,30 @@ export function useOptimisticList<T = any>(
     const absoluteXPath = combineXPaths(dataState.xpath, xpath);
     const currentList = getDataAtXPath(dataState.data, absoluteXPath) as T[] || [];
 
+    // Each change is an updater over the list as it is when applied, so a change survives an earlier
+    // one being rolled back or committed.
     const addItem = useCallback((item: T, position?: number): string => {
-        const newList = [...currentList];
-        if (position !== undefined && position >= 0 && position <= newList.length) {
-            newList.splice(position, 0, item);
-        } else {
-            newList.push(item);
-        }
-        return baseResult.apply(newList);
-    }, [currentList, baseResult]);
+        return baseResult.apply((current) => {
+            const newList = [...(current ?? [])];
+            if (position !== undefined && position >= 0 && position <= newList.length) {
+                newList.splice(position, 0, item);
+            } else {
+                newList.push(item);
+            }
+            return newList;
+        });
+    }, [baseResult]);
 
     const updateItem = useCallback((index: number, item: T): string => {
         if (index < 0 || index >= currentList.length) {
             throw new Error(`Index ${index} is out of bounds for list of length ${currentList.length}`);
         }
         
-        const newList = [...currentList];
-        newList[index] = item;
-        return baseResult.apply(newList);
+        return baseResult.apply((current) => {
+            const newList = [...(current ?? [])];
+            if (index < newList.length) newList[index] = item;
+            return newList;
+        });
     }, [currentList, baseResult]);
 
     const removeItem = useCallback((index: number): string => {
@@ -160,9 +180,13 @@ export function useOptimisticList<T = any>(
             throw new Error(`Index ${index} is out of bounds for list of length ${currentList.length}`);
         }
         
-        const newList = [...currentList];
-        newList.splice(index, 1);
-        return baseResult.apply(newList);
+        const removed = currentList[index];
+        return baseResult.apply((current) => {
+            const newList = [...(current ?? [])];
+            const at = newList[index] === removed ? index : newList.indexOf(removed);
+            if (at >= 0) newList.splice(at, 1);
+            return newList;
+        });
     }, [currentList, baseResult]);
 
     const moveItem = useCallback((fromIndex: number, toIndex: number): string => {
@@ -171,10 +195,13 @@ export function useOptimisticList<T = any>(
             throw new Error('Move indices are out of bounds');
         }
         
-        const newList = [...currentList];
-        const [movedItem] = newList.splice(fromIndex, 1);
-        newList.splice(toIndex, 0, movedItem);
-        return baseResult.apply(newList);
+        return baseResult.apply((current) => {
+            const newList = [...(current ?? [])];
+            if (fromIndex >= newList.length) return newList;
+            const [movedItem] = newList.splice(fromIndex, 1);
+            newList.splice(Math.min(toIndex, newList.length), 0, movedItem);
+            return newList;
+        });
     }, [currentList, baseResult]);
 
     return {
@@ -196,28 +223,25 @@ export function useOptimisticObject<T extends Record<string, any>>(
     mergeObject: (updates: Partial<T>) => string;
 } {
     const baseResult = useOptimisticUpdates<T>(xpath, config);
-    const dataState = useContext(DataContext);
-    const absoluteXPath = combineXPaths(dataState.xpath, xpath);
-    const currentObject = getDataAtXPath(dataState.data, absoluteXPath) as T || {} as T;
 
     const updateProperty = useCallback(<K extends keyof T>(key: K, value: T[K]): string => {
-        const newObject = { ...currentObject, [key]: value };
-        return baseResult.apply(newObject);
-    }, [currentObject, baseResult]);
+        return baseResult.apply((current) => ({ ...(current ?? {}), [key]: value } as T));
+    }, [baseResult]);
 
     const updateProperties = useCallback((updates: Partial<T>): string => {
-        const newObject = { ...currentObject, ...updates };
-        return baseResult.apply(newObject);
-    }, [currentObject, baseResult]);
+        return baseResult.apply((current) => ({ ...(current ?? {}), ...updates } as T));
+    }, [baseResult]);
 
     const removeProperty = useCallback(<K extends keyof T>(key: K): string => {
-        const newObject = { ...currentObject };
-        delete newObject[key];
-        return baseResult.apply(newObject);
-    }, [currentObject, baseResult]);
+        return baseResult.apply((current) => {
+            const newObject = { ...(current ?? {}) } as T;
+            delete newObject[key];
+            return newObject;
+        });
+    }, [baseResult]);
 
-    const mergeObject = useCallback((updates: Partial<T>): string => {
-        const newObject = { ...currentObject };
+    const mergeObject = useCallback((updates: Partial<T>): string => baseResult.apply((current) => {
+        const newObject = { ...(current ?? {}) } as T;
         Object.entries(updates).forEach(([key, value]) => {
             if (typeof newObject[key as keyof T] === 'object' && typeof value === 'object' && 
                 newObject[key as keyof T] !== null && value !== null) {
@@ -226,8 +250,8 @@ export function useOptimisticObject<T extends Record<string, any>>(
                 (newObject as any)[key] = value;
             }
         });
-        return baseResult.apply(newObject);
-    }, [currentObject, baseResult]);
+        return newObject;
+    }), [baseResult]);
 
     return {
         ...baseResult,

@@ -58,35 +58,49 @@ export function useAsyncMutation<TData = any, TVariables = any>(
     const retryCountRef = useRef(0);
     const lastVariablesRef = useRef<TVariables>();
 
+    const aliveRef = useRef(true);
+
     // Initialize command queue manager
     if (!commandQueueRef.current) {
         commandQueueRef.current = new CommandQueueManager(dispatch);
         commandQueueRef.current.updateQueue(dataState.commandQueue);
     }
 
-    // Cleanup on unmount
+    // The queue lives as long as the component: a StrictMode remount gets a new one, not the destroyed
+    // one, and a retry waiting when the component unmounts does not run.
     useEffect(() => {
-        return () => { commandQueueRef.current?.destroy(); };
-    }, []);
+        aliveRef.current = true;
+        if (!commandQueueRef.current) commandQueueRef.current = new CommandQueueManager(dispatch);
+        return () => {
+            aliveRef.current = false;
+            commandQueueRef.current?.destroy();
+            commandQueueRef.current = undefined;
+        };
+    }, [dispatch]);
 
     const executeMutation = useCallback(async (
         variables: TVariables, 
-        requestId: string
+        requestId: string,
+        attempt: number = 0
     ): Promise<TData> => {
         try {
-            // Apply optimistic update if provided
-            let optimisticData: TData | undefined;
-            if (optimisticUpdate && currentData !== undefined) {
-                optimisticData = optimisticUpdate(currentData, variables);
-            }
+            // The optimistic change is an updater the reducer applies to the current value, and re-applies
+            // when another change settles under it, so overlapping mutations keep each other's changes.
+            // A retry keeps the change the first attempt applied.
+            const optimisticApply = optimisticUpdate && currentData !== undefined
+                ? (current: TData) => optimisticUpdate(current, variables)
+                : undefined;
 
-            dispatch(asyncStart(
-                absoluteXPath, 
-                requestId, 
-                'mutate', 
-                'high', // Mutations get high priority
-                optimisticData
-            ));
+            if (attempt === 0) {
+                dispatch(asyncStart(
+                    absoluteXPath,
+                    requestId,
+                    'mutate',
+                    'high', // Mutations get high priority
+                    undefined,
+                    optimisticApply
+                ));
+            }
             
             const result = await mutationFn(variables);
             
@@ -117,13 +131,13 @@ export function useAsyncMutation<TData = any, TVariables = any>(
         } catch (error) {
             const errorInstance = error instanceof Error ? error : new Error(String(error));
             
-            if (retryCountRef.current < retryCount) {
-                retryCountRef.current++;
-                
-                const delay = retryDelay * Math.pow(2, retryCountRef.current - 1);
+            // Each mutation counts its own attempts: a shared counter let one mutation's retries use up
+            // another's.
+            if (attempt < retryCount && aliveRef.current) {
+                const delay = retryDelay * Math.pow(2, attempt);
                 await new Promise(resolve => setTimeout(resolve, delay));
                 
-                return executeMutation(variables, requestId);
+                if (aliveRef.current) return executeMutation(variables, requestId, attempt + 1);
             }
             
             dispatch(asyncError(absoluteXPath, requestId, errorInstance, rollbackOnError));
@@ -168,12 +182,16 @@ export function useAsyncMutation<TData = any, TVariables = any>(
         return executeMutation(variables, requestId);
     }, [absoluteXPath, executeMutation]);
 
+    // mutate is fire-and-forget: its failure is logged and reported through onError and isError. The
+    // returned promise still rejects for a caller that awaits it, but it is marked handled, so a caller
+    // that does not await it does not leave an unhandled rejection.
     const mutate = useCallback((variables: TVariables): Promise<TData> => {
-        return mutateAsync(variables).catch((error) => {
-            // Silent catch for fire-and-forget mutations
+        const result = mutateAsync(variables).catch((error) => {
             console.error('Mutation failed:', error);
             throw error;
         });
+        result.catch(() => {});
+        return result;
     }, [mutateAsync]);
 
     const reset = useCallback(() => {

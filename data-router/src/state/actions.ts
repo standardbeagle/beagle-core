@@ -8,8 +8,9 @@ export const { navigate, back, forward, dataOperation, asyncStart, asyncSuccess,
     FORWARD: (count: number = 1): number => Math.max(1, count),
     DATA_OPERATION: (xpath: string, operation: DataOperationType, data: any) => ({ xpath, operation, data }),
     ASYNC_START: (xpath: string, requestId: string, operation: 'fetch' | 'mutate', 
-                  priority: 'low' | 'normal' | 'high' = 'normal', optimisticData?: any) => 
-                  ({ xpath, requestId, operation, priority, optimisticData }),
+                  priority: 'low' | 'normal' | 'high' = 'normal', optimisticData?: any,
+                  optimisticApply?: (current: any) => any) => 
+                  ({ xpath, requestId, operation, priority, optimisticData, optimisticApply }),
     ASYNC_SUCCESS: (xpath: string, requestId: string, data: any, timestamp: number = Date.now()) => 
                    ({ xpath, requestId, data, timestamp }),
     ASYNC_ERROR: (xpath: string, requestId: string, error: Error, shouldRollback: boolean = true) => 
