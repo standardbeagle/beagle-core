@@ -1,21 +1,35 @@
 name: Publish to npm
 
+# Publishes @standardbeagle/virtual-router and @standardbeagle/data-router for a v* tag, through npm trusted
+# publishing: no token is stored. npm trades this job's GitHub OIDC token for a short-lived publish credential,
+# which it grants only to this repository's publish.yml (configured on each package's npmjs.com settings page).
+# Trusted publishing also attaches a provenance attestation to every version.
 on:
   push:
     tags:
       - 'v*'
 
+permissions:
+  contents: read
+
 jobs:
   publish:
+    if: github.repository == 'standardbeagle/beagle-core'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write   # the OIDC token npm exchanges for a publish credential
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           registry-url: https://registry.npmjs.org
           cache: npm
+
+      # Trusted publishing needs npm 11.5.1 or later.
+      - run: npm install -g npm@latest
 
       - run: npm ci
 
@@ -30,11 +44,7 @@ jobs:
       - name: Publish virtual-router
         run: npm publish --access public
         working-directory: virtual-router
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Publish data-router
         run: npm publish --access public
         working-directory: data-router
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
