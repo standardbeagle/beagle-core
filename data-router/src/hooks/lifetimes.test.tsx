@@ -11,6 +11,7 @@ import { useOptimisticUpdates, useOptimisticList } from './useOptimisticUpdates'
 import { useAutoInvalidation } from './useInvalidation';
 import { useNavigate } from './useNavigate';
 import { useDataAtXPath } from './useData';
+import { useAsyncBatch } from './useAsyncBatch';
 
 function deferred<T>() {
     let resolve!: (v: T) => void;
@@ -226,5 +227,23 @@ describe('useNavigate', () => {
         const first = result.current;
         rerender();
         expect(result.current).toBe(first);
+    });
+});
+
+describe('useAsyncBatch', () => {
+    it('unmount during a retry wait stops the retry', async () => {
+        vi.useFakeTimers();
+        const fetcher = vi.fn(() => Promise.reject(new Error('down')));
+        const operations = [{ xpath: '/a', fetcher }];
+        const { result, unmount } = renderHook(() => useAsyncBatch(operations, { retryCount: 2, retryDelay: 1000 }), { wrapper: wrapper() });
+        act(() => void result.current.execute().catch(() => {}));
+        await flush();
+        expect(fetcher).toHaveBeenCalledTimes(1);
+        unmount();
+        await act(async () => {
+            vi.advanceTimersByTime(10_000);
+        });
+        await flush();
+        expect(fetcher).toHaveBeenCalledTimes(1);
     });
 });

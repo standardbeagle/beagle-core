@@ -16,7 +16,8 @@ const model = join(dirname(fileURLToPath(import.meta.url)), 'async-data.kdl');
 hookModel(
   defineHookDriver({
     name: 'use-async-data',
-    setup: (kit) => ({ fetcher: kit.deferred<[], { request: number }>('fetch') }),
+    // The hook hands each fetch an AbortSignal; the kit marks a fetch the hook aborts.
+    setup: (kit) => ({ fetcher: kit.deferred<[AbortSignal?], { request: number }>('fetch', { signal: (args) => args[0] as AbortSignal | undefined }) }),
     wrapper: () => ({ children }: { children: ReactNode }) => createElement(DataProvider, { initialData: {} }, children),
     hook: (_props, { setup }) => useAsyncData<{ request: number }>('/items', setup.fetcher, { retryCount: 0 }),
     actions: {
