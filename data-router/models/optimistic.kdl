@@ -1,0 +1,54 @@
+// Optimistic mutations with useAsyncMutation. Each mutation adds its own item: the item shows at once,
+// stays while the mutation is out, stays when it succeeds, and goes when it fails. Two mutations overlap
+// and settle in any order; one settling never changes whether the other's item shows.
+//   statewalk check optimistic.kdl
+model "optimistic"
+actor "user" role="user"
+actor "server" role="server"
+
+machine "Hook" {
+    state "None" unborn=#true
+    state "Mounted" initial=#true
+    state "Unmounted" terminal=#true
+    field "lateUpdates" type="int" initial=0
+    instance "h1" initial="None"
+
+    action "mount" creates=#true {
+        move from="None" to="Mounted"
+        roles "user"
+    }
+    action "unmount" {
+        move from="Mounted" to="Unmounted"
+        roles "user"
+    }
+    invariant "no-late-updates" "lateUpdates == 0"
+}
+
+machine "Mutation" {
+    state "None" unborn=#true description="not started"
+    state "Pending" initial=#true observe="sent; its item shows optimistically"
+    state "Succeeded" terminal=#true observe="the server applied it"
+    state "Failed" terminal=#true observe="the server refused it"
+    field "visible" type="int" initial=0 observe="1 when the list shows this mutation's item"
+    instance "m1" initial="None"
+    instance "m2" initial="None"
+
+    action "start" creates=#true {
+        move from="None" to="Pending"
+        roles "user"
+        requires "h1 is Mounted"
+        set "visible" "1"
+    }
+    action "succeed" environment=#true {
+        move from="Pending" to="Succeeded"
+        roles "server"
+        requires "h1 is Mounted"
+        keep "visible"
+    }
+    action "fail" environment=#true {
+        move from="Pending" to="Failed"
+        roles "server"
+        requires "h1 is Mounted"
+        set "visible" "0"
+    }
+}

@@ -134,3 +134,26 @@ describe('reducer', () => {
         });
     });
 });
+// Found by the history model (virtual-router/models/history.kdl applied here): the same two defects
+// virtual-router had.
+describe('history', () => {
+    it('forward after back returns to the xpath back left', () => {
+        let state = reducer(defaultState, createNavigateAction('/a'));
+        state = reducer(state, createBackAction());
+        expect(state.xpath).toBe('/');
+        state = reducer(state, createForwardAction());
+        expect(state.xpath).toBe('/a');
+        expect(state.location).toBe(0);
+    });
+
+    it('navigate after back keeps the entries behind and drops the ones ahead', () => {
+        let state = reducer(defaultState, createNavigateAction('/a'));
+        state = reducer(state, createNavigateAction('/b'));
+        state = reducer(state, createBackAction());
+        state = reducer(state, createNavigateAction('/c'));
+        expect(state.history).toEqual(['/a', '/']);
+        state = reducer(state, createBackAction());
+        state = reducer(state, createBackAction());
+        expect(state.xpath).toBe('/');
+    });
+});

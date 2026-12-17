@@ -27,6 +27,10 @@ export interface OptimisticUpdate {
     readonly originalData: any;
     readonly optimisticData: any;
     readonly rollbackOnError: boolean;
+    /** Recomputes this change over a new base value, so it survives other changes settling. */
+    readonly apply?: (current: any) => any;
+    /** Start order among pending changes, which are re-applied in this order. */
+    readonly order?: number;
 }
 
 export interface DataContext {
@@ -38,6 +42,10 @@ export interface DataContext {
     readonly pendingOperations: ReadonlySet<string>;
     readonly commandQueue: CommandQueue;
     readonly optimisticUpdates: Record<string, OptimisticUpdate>;
+    /** Per xpath with pending optimistic changes: the value without them (the last confirmed one). */
+    readonly optimisticBase?: Readonly<Record<string, any>>;
+    /** The newest entry's xpath while navigation is moved back from it, for forward. */
+    readonly head?: string;
 }
 
 export interface XPathParams {

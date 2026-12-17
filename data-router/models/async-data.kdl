@@ -1,0 +1,99 @@
+// useAsyncData's reads. Mount fetches r1; refetch fetches r2, which supersedes r1; cancel stops the
+// current fetch, whose answer must then change nothing; unmount orphans what is pending. The fetcher
+// answers in any order, and the data shown is always the latest fetch's that was not cancelled.
+//   statewalk check async-data.kdl
+model "async-data"
+actor "app" role="app"
+actor "net" role="network"
+
+machine "Hook" {
+    state "None" unborn=#true
+    state "Mounted" initial=#true observe="mounted; its first fetch is out"
+    state "Refetched" observe-as="Mounted" description="refetch started a second fetch"
+    state "Unmounted" terminal=#true
+    field "shown" type="string" initial="none" observe="the fetch whose answer is the data"
+    field "loading" type="int" initial=0
+    field "failed" type="int" initial=0
+    field "lateUpdates" type="int" initial=0
+    field "leaks" type="int" initial=0
+    field "stale" type="int" initial=0
+    instance "h1" initial="None"
+
+    action "mount" creates=#true {
+        move from="None" to="Mounted"
+        roles "app"
+        set "loading" "1"
+        effect instance="r1" from="None" to="Pending"
+    }
+    action "mount_strict" creates=#true {
+        move from="None" to="Mounted"
+        roles "app"
+        set "loading" "1"
+        effect instance="r1" from="None" to="Pending"
+    }
+    action "refetch" {
+        move from="Mounted" to="Refetched" {
+            effect instance="r2" from="None" to="Pending"
+            effect instance="r1" from="Pending" to="Superseded"
+        }
+        roles "app"
+        set "loading" "1"
+        set "failed" "0"
+    }
+    action "cancel" description="cancel(): the current fetch stops mattering" {
+        move from="Mounted" to="Mounted" {
+            effect instance="r1" from="Pending" to="Cancelled"
+        }
+        move from="Refetched" to="Refetched" {
+            effect instance="r2" from="Pending" to="Cancelled"
+        }
+        roles "app"
+        set "loading" "0"
+    }
+    action "unmount" {
+        move from="Mounted" to="Unmounted"
+        move from="Refetched" to="Unmounted"
+        roles "app"
+        effect machine="Request" from="Pending" to="Orphaned"
+        effect machine="Request" from="Superseded" to="Orphaned"
+    }
+    invariant "no-late-updates" "lateUpdates == 0"
+    invariant "no-leaks" "leaks == 0"
+    invariant "latest-wins" "stale == 0"
+}
+
+machine "Request" {
+    state "None" unborn=#true
+    state "Pending" initial=#true observe="out, and the latest"
+    state "Superseded" observe-as="Pending" description="out, but a refetch replaced it"
+    state "Cancelled" observe-as="Pending" description="out, but cancelled"
+    state "Orphaned" observe-as="Pending" description="out, and its hook is gone"
+    state "Resolved" terminal=#true observe="answered"
+    state "Ignored" observe-as="Resolved" terminal=#true description="answered after it stopped mattering"
+    state "Rejected" terminal=#true observe="failed"
+    state "Dropped" observe-as="Rejected" terminal=#true description="failed after it stopped mattering"
+    instance "r1" initial="None"
+    instance "r2" initial="None"
+
+    action "resolve" environment=#true {
+        move from="Pending" to="Resolved" {
+            set "h1.shown" "$instance"
+            set "h1.loading" "0"
+            set "h1.failed" "0"
+        }
+        move from="Superseded" to="Ignored"
+        move from="Cancelled" to="Ignored"
+        move from="Orphaned" to="Ignored"
+        roles "network"
+    }
+    action "reject" environment=#true {
+        move from="Pending" to="Rejected" {
+            set "h1.loading" "0"
+            set "h1.failed" "1"
+        }
+        move from="Superseded" to="Dropped"
+        move from="Cancelled" to="Dropped"
+        move from="Orphaned" to="Dropped"
+        roles "network"
+    }
+}
