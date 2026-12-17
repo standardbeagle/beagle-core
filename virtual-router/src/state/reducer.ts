@@ -8,23 +8,19 @@ export const defaultRoute: RouteContextData = { routePath: '*', data: {}, hash: 
 
 export const reducer = handleActions({
     NAVIGATE: (state: NavContext, action: Action<any>): NavContext => {
-        let { history, location } = state;
-        
-        // If we're not at the latest position, trim future history
-        if (location > 0) {
-            history = history.slice(0, history.length - location);
-        }
-        
         const newPath = combinePaths(state.path, action.payload);
-        
+
         // Don't add to history if navigating to the same path
         if (newPath === state.path) {
             return state;
         }
-        
+
+        // history is newest first and `location` counts back from the newest entry, so at location L the
+        // current path is history[L - 1] and the entries behind it are history[L...]. A navigate keeps
+        // those, drops everything ahead of the current path, and pushes the current path.
         return {
             path: newPath,
-            history: [state.path, ...history],
+            history: [state.path, ...state.history.slice(state.location)],
             location: 0,
         }
     },
@@ -47,7 +43,9 @@ export const reducer = handleActions({
         return {
             path: newPath,
             history: state.history,
-            location: targetLocation
+            location: targetLocation,
+            // Leaving the newest entry: keep its path, which history does not hold, for forward.
+            head: state.location === 0 ? state.path : state.head,
         }
     },
     FORWARD: (state: NavContext, action: Action<any>): NavContext => {
@@ -59,15 +57,11 @@ export const reducer = handleActions({
             return state;
         }
 
-        // If target location is 0, we're going back to the "current" position
-        // But since we don't track the current path separately, this is problematic
-        // The original implementation likely had this same issue
-        // For now, let's implement basic forward functionality
-
+        // Location 0 is the newest entry, whose path BACK kept in `head`. A state built without it (by
+        // hand, or with no back before it) cannot go there.
         if (targetLocation === 0) {
-            // Going back to current position - but we don't know what the current path should be
-            // This is a fundamental limitation of the current design
-            return state; // Cannot go forward to unknown current state
+            if (state.head === undefined) return state;
+            return { path: state.head, history: state.history, location: 0 };
         }
 
         const historyIndex = targetLocation - 1;
@@ -79,7 +73,8 @@ export const reducer = handleActions({
         return {
             path: newPath,
             history: state.history,
-            location: targetLocation
+            location: targetLocation,
+            head: state.head,
         }
     },
     SYNC: (state: NavContext, action: Action<any>): NavContext => {
@@ -90,7 +85,8 @@ export const reducer = handleActions({
         return {
             path: newPath,
             history: state.history,
-            location: state.location
+            location: state.location,
+            head: state.head,
         };
     }
 },
