@@ -216,18 +216,19 @@ test('useSearchParams should handle complex query strings', () => {
   });
 });
 
-test('useRouteError should return empty object', () => {
+test('useRouteError returns null outside an ErrorProvider', () => {
   const { result } = renderHook(() => useRouteError(), {
     wrapper: createWrapper(),
   });
 
-  expect(result.current).toEqual({});
+  expect(result.current).toBeNull();
 });
 
-test('hooks should throw error when used outside PathProvider', () => {
-  expect(() => {
-    renderHook(() => useHistory());
-  }).toThrow('useHistory must be used within a PathProvider');
+test('hooks that need a dispatch throw outside PathProvider; the rest read the defaults', () => {
+  // useHistory, useParams and useSearchParams read contexts that have defaults, as usePath does.
+  expect(renderHook(() => useHistory()).result.current).toEqual([]);
+  expect(renderHook(() => useParams()).result.current).toEqual({});
+  expect(renderHook(() => useSearchParams()).result.current.query).toBe('');
 
   expect(() => {
     renderHook(() => useNavigate());
@@ -237,13 +238,6 @@ test('hooks should throw error when used outside PathProvider', () => {
     renderHook(() => useNavigation());
   }).toThrow('useNavigation must be used within a PathProvider');
 
-  expect(() => {
-    renderHook(() => useParams());
-  }).toThrow('useParams must be used within a PathProvider');
-
-  expect(() => {
-    renderHook(() => useSearchParams());
-  }).toThrow('useSearchParams must be used within a PathProvider');
 });
 
 test('navigation methods should handle edge cases', () => {

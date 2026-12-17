@@ -170,6 +170,10 @@ function flattenActiveRoutes(result: RouteRenderData[], children: ReactNode, bas
             return;
         }
 
+        // Only a Route is a route. Any other element has no path, read as the wildcard, and rendered
+        // whatever the path was.
+        if (element.type !== Route) return;
+
         const elementRoute = combineRoutes(base, element.props.path);
         const match = matchPath(elementRoute, path);
         if (match.isMatch) {

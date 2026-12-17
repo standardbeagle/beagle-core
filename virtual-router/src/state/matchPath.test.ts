@@ -99,7 +99,8 @@ test('star route matches empty string', () => {
     expect(match.remainder).toBe('');
     expect(match.query).toBe('');
     expect(match.hash).toBe('');
-    expect(match.path).toBe('');
+    // An empty path is the root, as it is for every other route.
+    expect(match.path).toBe('/');
 });
 
 test('should match path /* with /a', () => {
