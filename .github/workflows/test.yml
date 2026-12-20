@@ -20,17 +20,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      # statewalk from source at a pinned commit (it is not on nuget.org yet).
-      - uses: actions/checkout@v4
-        with:
-          repository: standardbeagle/statewalk
-          ref: 2849e76ebc9f66d90321e05a411216e03525b73c
-          path: .statewalk-src
       - name: statewalk
-        run: |
-          dotnet pack .statewalk-src/src/Statewalk -c Release -o .statewalk-src/nupkg
-          dotnet tool install -g Statewalk --add-source .statewalk-src/nupkg --prerelease
-          statewalk --version
+        run: dotnet tool install -g Statewalk --version 1.2.0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -39,6 +30,6 @@ jobs:
       - name: virtual-router tests and models
         working-directory: virtual-router
         run: npx vitest run
-      - name: data-router tests
+      - name: data-router tests and models
         working-directory: data-router
         run: npx vitest run
