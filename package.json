@@ -7,7 +7,7 @@
     "version:patch": "./scripts/version.sh patch",
     "version:minor": "./scripts/version.sh minor",
     "version:major": "./scripts/version.sh major",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "npm test -w virtual-router -- --run && npm test -w data-router -- --run"
   },
   "keywords": [],
   "author": "",
