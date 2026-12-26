@@ -104,7 +104,8 @@ function OwnProvider({ path, children, basePath = '/', externalPath, onChange }:
     );
 
     const [state, rawDispatch] = useReducer(reducer, initialState);
-    const isExternalSyncRef = useRef(false);
+    // The path the host router last handed in, until the effect below has seen it arrive.
+    const fromHostRef = useRef<string | null>(null);
     const prevPathRef = useRef(state.path);
 
     // The state a navigation is judged against: kept current between a dispatch and the next render.
@@ -148,22 +149,20 @@ function OwnProvider({ path, children, basePath = '/', externalPath, onChange }:
         if (externalPath === undefined) return;
         const internalPath = stripBasePath(basePath, externalPath);
         if (internalPath !== state.path) {
-            isExternalSyncRef.current = true;
+            fromHostRef.current = internalPath;
             apply(createSyncAction(internalPath) as Action<any>);
         }
     }, [externalPath, basePath]);
 
-    // Sync from internal navigation → external router
+    // Sync from internal navigation → external router. This also runs when nothing moved (mount, a new
+    // onChange), so it goes by the path: a flag was spent on such a run, and the host's path then went back
+    // to it as a navigation of our own.
     useEffect(() => {
-        if (isExternalSyncRef.current) {
-            isExternalSyncRef.current = false;
-            prevPathRef.current = state.path;
-            return;
-        }
-        if (onChange && state.path !== prevPathRef.current) {
-            prevPathRef.current = state.path;
-            onChange(prependBasePath(basePath, state.path));
-        }
+        if (state.path === prevPathRef.current) return;
+        prevPathRef.current = state.path;
+        const fromHost = fromHostRef.current === state.path;
+        fromHostRef.current = null;
+        if (!fromHost) onChange?.(prependBasePath(basePath, state.path));
     }, [state.path, onChange, basePath]);
 
     // Memoize context values to prevent unnecessary re-renders
