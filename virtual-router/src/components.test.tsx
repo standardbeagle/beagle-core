@@ -269,10 +269,10 @@ test('Routes should handle React.Fragment children', () => {
   expect(screen.queryByText('Other Page')).not.toBeTruthy();
 });
 
-test('Routes should ignore non-Route/non-Fragment children', () => {
+test('Routes match="best" ignores children that are neither a Route nor have a path', () => {
   render(
     <PathProvider path="/test">
-      <Routes>
+      <Routes match="best">
         <div>This should be ignored</div>
         <Route path="/test">
           <div>Test Page</div>

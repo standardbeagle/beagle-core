@@ -183,6 +183,10 @@ Matches its `<Route>` children against the current path.
 
 `selectRoute(routePaths, path)` and `routeSpecificity(route)` expose the same choice.
 
+Use `<Route>` elements as children. Any other element is still read as a route, as in 1.2.0, and warns in
+development: with `match="all"` its children render at its `path` prop, or on every path when it has none;
+`match="best"` takes it only when it has a `path`. The element itself is not rendered.
+
 ### `<Route>`
 
 Declares a route pattern. Only rendered when inside `<Routes>` and the path matches.
