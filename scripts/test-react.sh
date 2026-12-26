@@ -6,7 +6,8 @@ set -euo pipefail
 
 [ $# -eq 1 ] || { echo "Usage: $0 <react version>" >&2; exit 2; }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-REACT=$(npm view "react@$1" version --json | node -e 'const v=JSON.parse(require("fs").readFileSync(0));console.log([v].flat().at(-1))')
+REACT=$(npm view "react@$1" version --json | node -e 'const v=JSON.parse(require("fs").readFileSync(0));const n=x=>x.split(".").map(Number);console.log([v].flat().sort((a,b)=>n(a)[0]-n(b)[0]||n(a)[1]-n(b)[1]||n(a)[2]-n(b)[2]).at(-1))')
+# Sorted above: npm lists versions as published, and a fix to an old line comes out after the newest one.
 MAJOR=${REACT%%.*}
 echo "== virtual-router on React $REACT"
 
