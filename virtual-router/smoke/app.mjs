@@ -67,11 +67,13 @@ assert.match(warnings.join(), /not a <Route>/);
 await act(async () => stray.unmount());
 
 // The connector most used, over the real host router.
-const { BrowserRouter, useLocation } = await import('react-router-dom');
+const { BrowserRouter, useLocation, useNavigate } = await import('react-router-dom');
 const { ReactRouterConnector } = await import('@standardbeagle/virtual-router/connectors/react-router');
 let hostPath;
+let hostNavigate;
 function Host() {
     hostPath = useLocation().pathname;
+    hostNavigate = useNavigate();
     return h(ReactRouterConnector, { basePath: '/widgets' }, h(Spy), h(Routes, null, h(Route, { path: '/settings' }, 'settings')));
 }
 const hosted = createRoot(container);
@@ -79,6 +81,32 @@ await act(async () => hosted.render(h(BrowserRouter, null, h(Host))));
 await act(async () => nav.navigate('/settings'));
 assert.equal(text(), 'settings');
 assert.equal(hostPath, '/widgets/settings');
+
+// Only the connector's own navigations add history entries: not the page it starts on, one the host goes
+// to, or the browser's Back, after which Forward must still work.
+let pushes = 0;
+const { pushState } = dom.window.history;
+dom.window.history.pushState = function (...args) {
+    pushes += 1;
+    return pushState.apply(this, args);
+};
+const popped = (go) => act(async () => {
+    const done = new Promise((resolve) => dom.window.addEventListener('popstate', resolve, { once: true }));
+    go();
+    await done;
+});
 await act(async () => hosted.unmount());
+const again = createRoot(container);
+await act(async () => again.render(h(BrowserRouter, null, h(Host))));
+assert.deepEqual([nav.path, pushes], ['/settings', 0], 'mount');
+await act(async () => hostNavigate('/widgets/b'));
+assert.deepEqual([nav.path, pushes], ['/b', 1], 'outside navigation');
+await popped(() => dom.window.history.back());
+assert.deepEqual([nav.path, hostPath, pushes], ['/settings', '/widgets/settings', 1], 'Back');
+await popped(() => dom.window.history.forward());
+assert.deepEqual([nav.path, hostPath, pushes], ['/b', '/widgets/b', 1], 'Forward');
+await act(async () => nav.navigate('/c'));
+assert.deepEqual([nav.path, hostPath, pushes], ['/c', '/widgets/c', 2], 'inside navigation');
+await act(async () => again.unmount());
 
 console.log(`smoke ok on react ${React.version}`);

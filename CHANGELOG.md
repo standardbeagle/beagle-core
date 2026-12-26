@@ -58,6 +58,9 @@ Paths:
   `onChange` then reports `/w/wx/a`, and `/w?k=1` where it reported `/w/?k=1`.
 - The React Router, Next.js and TanStack connectors follow: the host URL keeps the query and no
   longer gains a trailing slash.
+- `onChange` is no longer called for a path the host handed in through `externalPath`, on mount or after
+  an outside navigation. With the React Router connector each such call added a second history entry,
+  so the browser's Back stayed on the same page, and removed the query from the URL.
 
 Matching:
 - A query or hash no longer stops a match: the route `/` matches `/?x=1`, `/users` matches

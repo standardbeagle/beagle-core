@@ -104,9 +104,8 @@ function OwnProvider({ path, children, basePath = '/', externalPath, onChange }:
     );
 
     const [state, rawDispatch] = useReducer(reducer, initialState);
-    // The path the host router last handed in, until the effect below has seen it arrive.
-    const fromHostRef = useRef<string | null>(null);
-    const prevPathRef = useRef(state.path);
+    // The path the host router is known to have: the last one it handed in or was told through onChange.
+    const hostPathRef = useRef(state.path);
 
     // The state a navigation is judged against: kept current between a dispatch and the next render.
     const stateRef = useRef<NavContext>(state);
@@ -148,22 +147,21 @@ function OwnProvider({ path, children, basePath = '/', externalPath, onChange }:
     useEffect(() => {
         if (externalPath === undefined) return;
         const internalPath = stripBasePath(basePath, externalPath);
+        hostPathRef.current = internalPath;
         if (internalPath !== state.path) {
-            fromHostRef.current = internalPath;
             apply(createSyncAction(internalPath) as Action<any>);
         }
     }, [externalPath, basePath]);
 
-    // Sync from internal navigation → external router. This also runs when nothing moved (mount, a new
-    // onChange), so it goes by the path: a flag was spent on such a run, and the host's path then went back
-    // to it as a navigation of our own.
+    // Sync from internal navigation → external router: report a path the host does not have. While a move
+    // still waits to render (the sync above, or a navigation of a child's effect) this render is outdated,
+    // and the next one decides. It depends on the whole state: a move away and back before a render leaves
+    // the path equal, and the host may have moved in between.
     useEffect(() => {
-        if (state.path === prevPathRef.current) return;
-        prevPathRef.current = state.path;
-        const fromHost = fromHostRef.current === state.path;
-        fromHostRef.current = null;
-        if (!fromHost) onChange?.(prependBasePath(basePath, state.path));
-    }, [state.path, onChange, basePath]);
+        if (!onChange || state.path !== stateRef.current.path || state.path === hostPathRef.current) return;
+        hostPathRef.current = state.path;
+        onChange(prependBasePath(basePath, state.path));
+    }, [state, onChange, basePath]);
 
     // Memoize context values to prevent unnecessary re-renders
     const pathContextValue = useMemo(() => state, [state.path, state.history, state.location]);
