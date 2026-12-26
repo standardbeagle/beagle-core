@@ -55,6 +55,17 @@ assert.equal(cleaned, before + 1);
 await act(async () => root.unmount());
 assert.equal(text(), '');
 
+// The built package still tells a developer about a child that is not a <Route>.
+const warnings = [];
+const warn = console.warn;
+console.warn = (message) => warnings.push(message);
+const stray = createRoot(container);
+await act(async () => stray.render(h(PathProvider, { path: '/' }, h(Routes, null, h('div', null, 'banner')))));
+console.warn = warn;
+assert.equal(text(), 'banner');
+assert.match(warnings.join(), /not a <Route>/);
+await act(async () => stray.unmount());
+
 // The connector most used, over the real host router.
 const { BrowserRouter, useLocation } = await import('react-router-dom');
 const { ReactRouterConnector } = await import('@standardbeagle/virtual-router/connectors/react-router');
