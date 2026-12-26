@@ -20,8 +20,10 @@ export default defineConfig({
     },
     rollupOptions: {
       external: [
-        'react',
-        'react-dom',
+        // The subpaths too: a bundled 'react/jsx-runtime' is React 18's, which reads internals React 19
+        // does not have, so the package threw on import there.
+        /^react($|\/)/,
+        /^react-dom($|\/)/,
         'react-router-dom',
         'next/navigation',
         '@tanstack/react-router',
@@ -29,6 +31,7 @@ export default defineConfig({
       output: {
         globals: {
           react: 'React',
+          'react/jsx-runtime': 'ReactJSXRuntime',
           'react-dom': 'ReactDOM',
           'react-router-dom': 'ReactRouterDOM',
           'next/navigation': 'NextNavigation',
@@ -39,7 +42,8 @@ export default defineConfig({
     minify: 'terser',
     terserOptions: {
       compress: {
-        drop_console: true,
+        // Warnings are for the application's developer and stay.
+        drop_console: ['log', 'debug', 'info', 'error', 'trace'],
         drop_debugger: true,
       },
     },

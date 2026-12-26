@@ -156,7 +156,7 @@ export function Routes({ children, match = 'all' }: RoutesProps): ReactElement {
     }
 
     const routes: RouteRenderData[] = [];
-    flattenRoutes(routes, children, routeContext.routePath);
+    flattenRoutes(routes, children, routeContext.routePath, match);
 
     if (match === 'all') {
         const active = routes
@@ -195,23 +195,48 @@ interface RouteRenderData {
     content: ReactNode;
 }
 
-function flattenRoutes(result: RouteRenderData[], children: ReactNode, base: string) {
+// Replaced by the consumer's bundler; the library build leaves it as written.
+declare const process: { env: { NODE_ENV?: string } };
+
+let warnedNotRoute = false;
+
+function warnNotRoute() {
+    if (warnedNotRoute) return;
+    try {
+        if (process.env.NODE_ENV === 'production') return;
+    } catch {
+        return; // No bundler and no Node: there is no development mode to tell.
+    }
+    warnedNotRoute = true;
+    console.warn(
+        '@standardbeagle/virtual-router: <Routes> has a child that is not a <Route>. With the default ' +
+        'match="all" its children render at its `path` prop, or on every path without one; match="best" ' +
+        'takes it only with a `path`. Use <Route path="..."> instead: a later major version may ignore it.',
+    );
+}
+
+function flattenRoutes(result: RouteRenderData[], children: ReactNode, base: string, mode: 'best' | 'all') {
     Children.forEach(children, (element) => {
         if (!isValidElement(element)) return;
 
         if (element.type === React.Fragment) {
-            flattenRoutes(result, (element.props as { children?: ReactNode }).children, base);
+            flattenRoutes(result, (element.props as { children?: ReactNode }).children, base, mode);
             return;
         }
 
-        // Only a Route is a route. Any other element has no path, read as the wildcard, and rendered
-        // whatever the path was.
-        if (element.type !== Route) return;
+        const props = element.props as Partial<RouteProps>;
+        const isRoute = element.type === Route;
+        if (!isRoute) {
+            warnNotRoute();
+            // As since 1.2.0, any element is a route: a wrapper of your own around a path keeps working.
+            // One without a path takes the enclosing route's, so it shows on every path; 'best' renders
+            // one page only, and such a stray must not take that place.
+            if (mode === 'best' && props.path === undefined) return;
+        }
 
-        const props = element.props as RouteProps;
         result.push({
-            routePath: combineRoutes(base, props.path),
-            content: props.element !== undefined ? props.element : props.children,
+            routePath: combineRoutes(base, props.path as string),
+            content: isRoute && props.element !== undefined ? props.element : props.children,
         });
     });
 }

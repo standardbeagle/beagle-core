@@ -33,3 +33,26 @@ jobs:
       - name: data-router tests and models
         working-directory: data-router
         run: npx vitest run
+
+  # virtual-router supports React 18.2 and 19: its tests, models and build on each, then the packed package
+  # in a consumer with that React.
+  react:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        react: ['18.2.0', '18', '19']
+    name: virtual-router on React ${{ matrix.react }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: statewalk
+        run: dotnet tool install -g Statewalk --version 1.2.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: scripts/test-react.sh ${{ matrix.react }}
