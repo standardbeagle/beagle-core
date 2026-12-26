@@ -1,13 +1,16 @@
 name: Publish to npm
 
-# Publishes @standardbeagle/virtual-router and @standardbeagle/data-router for a v* tag, through npm trusted
-# publishing: no token is stored. npm trades this job's GitHub OIDC token for a short-lived publish credential,
-# which it grants only to this repository's publish.yml (configured on each package's npmjs.com settings page).
-# Trusted publishing also attaches a provenance attestation to every version.
+# Publishes through npm trusted publishing; no token is stored. A virtual-router-v<version> tag publishes
+# @standardbeagle/virtual-router alone. A v<version> tag publishes @standardbeagle/data-router, and
+# virtual-router too unless that version of it is already on npm.
+# npm trades this job's GitHub OIDC token for a short-lived publish credential, which it grants only to this
+# repository's publish.yml (configured on each package's npmjs.com settings page, with "npm publish" ticked
+# under Allowed actions). Trusted publishing also attaches a provenance attestation to every version.
 on:
   push:
     tags:
       - 'v*'
+      - 'virtual-router-v*'
 
 permissions:
   contents: read
@@ -33,18 +36,34 @@ jobs:
 
       - run: npm ci
 
+      - name: The tag names the version in virtual-router/package.json
+        if: startsWith(github.ref_name, 'virtual-router-v')
+        run: |
+          version=$(node -p "require('./virtual-router/package.json').version")
+          [ "$GITHUB_REF_NAME" = "virtual-router-v$version" ] || {
+            echo "::error::tag $GITHUB_REF_NAME, but virtual-router is $version"; exit 1; }
+
       - name: Build virtual-router
         run: npm run build
         working-directory: virtual-router
 
       - name: Build data-router
+        if: ${{ !startsWith(github.ref_name, 'virtual-router-v') }}
         run: npm run build
         working-directory: data-router
 
       - name: Publish virtual-router
-        run: npm publish --access public
+        run: |
+          version=$(node -p "require('./package.json').version")
+          published=$(npm view @standardbeagle/virtual-router versions --json)
+          if [[ "$GITHUB_REF_NAME" != virtual-router-v* ]] && grep -qF "\"$version\"" <<<"$published"; then
+            echo "virtual-router $version is already on npm"
+          else
+            npm publish --access public
+          fi
         working-directory: virtual-router
 
       - name: Publish data-router
+        if: ${{ !startsWith(github.ref_name, 'virtual-router-v') }}
         run: npm publish --access public
         working-directory: data-router
