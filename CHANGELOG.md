@@ -32,7 +32,59 @@ takes an optional updater; `DataContext` gains `optimisticBase` and `head`.
 
 ### virtual-router
 
-No changes.
+Published to npm on 2026-12-26. The release before it on npm is 1.2.0: 1.3.0 was tagged but never
+published, so this version holds everything under 1.3.0 below as well.
+
+#### React 19
+
+- The peer range is `^18.2.0 || ^19.0.0`.
+- The build no longer bundles React 18's JSX runtime. 1.2.0 did, and fails to load on React 19.
+  `react/jsx-runtime` is now imported from your React.
+- CI runs the tests, the type check and the packed package on React 18.2.0, the newest 18 and the
+  newest 19.
+
+#### What a React 18 app can notice, compared with 1.2.0
+
+History:
+- Forward after back reaches the newest page. It stayed where it was.
+- Navigating after back keeps the pages behind the current one and drops those ahead. It did the
+  reverse, so `useHistory()` and `location` read differently.
+
+Paths:
+- A trailing slash is removed before a query or hash too: `/users/?x=1` becomes `/users?x=1`.
+- `navigate('?page=2')` or `navigate('#top')` replaces the current query or hash. It added a segment
+  in some cases. An empty target keeps the current location.
+- `basePath` is matched by whole segments: with `basePath="/w"`, `/wx/a` is no longer read as `x/a`.
+  `onChange` then reports `/w/wx/a`, and `/w?k=1` where it reported `/w/?k=1`.
+- The React Router, Next.js and TanStack connectors follow: the host URL keeps the query and no
+  longer gains a trailing slash.
+
+Matching:
+- A query or hash no longer stops a match: the route `/` matches `/?x=1`, `/users` matches
+  `/users/?x=1`, and `/users/:id` matches `/users/1#h`. A route that did not render for such a
+  URL now does.
+- An absolute nested route that starts with its parent's path (`/app/*` with `/app/dash`) matches
+  `/app/dash`. It matched `/app/app/dash` instead.
+- For a route such as `/users/*`, `matchPath` reports the prefix as `path` and the tail as
+  `remainder`.
+
+`<Routes>`:
+- A child that is not a `<Route>` still renders as it did in 1.2.0. In development the first one now
+  logs a warning; a later major version may ignore it.
+
+Hooks:
+- `useNavigate`, and the functions of `useNavigation`, are stable for the provider's lifetime.
+  `useNavigation()` and `useSearchParams()` return the same object until something in it changes, so
+  effects that depend on them run less often.
+- The built package keeps `console.warn` calls; it still drops `console.log` and `console.error`.
+
+#### New
+
+- `<Routes match="best">` and `<Route element>`.
+- `useNavigationBlocker`, `useBlockedNavigation`, `useRawParams`, and a type parameter on `useParams`.
+- `<PathProvider join>`.
+- `matchPath`, `combinePaths`, `selectRoute` and `routeSpecificity` are exported.
+- The types gain `NavContext.head` and `PathData.rawData`.
 
 ## 1.3.0 (2026-12-17)
 
