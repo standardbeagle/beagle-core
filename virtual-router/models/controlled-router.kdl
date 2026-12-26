@@ -1,0 +1,84 @@
+// A controlled PathProvider (externalPath and onChange) and the host router that owns the URL, taking
+// turns. The host hands paths in; the router reports its own moves through onChange, each exactly once,
+// and never a path the host already has: an echo is a second history entry in the host.
+//   statewalk check controlled-router.kdl
+model "controlled-router"
+actor "app" role="app"
+
+machine "Pair" {
+    state "None" unborn=#true
+    state "A" initial=#true observe="host at /w/a, router at /a"
+    state "B" observe="host at /w/b, router at /b"
+    state "HostARouterB" observe="the host refused /b: host at /w/a, router at /b"
+    state "HostBRouterA" observe="the host refused /a: host at /w/b, router at /a"
+    field "reports" type="int" initial=0 observe="onChange calls during the last step"
+    instance "p" initial="None"
+
+    action "mount" creates=#true description="the host is at /w/a; the provider starts at its path, /" {
+        move from="None" to="A"
+        roles "app"
+        set "reports" "0"
+    }
+    action "mount_strict" creates=#true description="the same in StrictMode, which runs the effects twice" {
+        move from="None" to="A"
+        roles "app"
+        set "reports" "0"
+    }
+    action "host_rerender" description="the host renders again with the path it had" {
+        move from="A" to="A"
+        move from="B" to="B"
+        move from="HostARouterB" to="HostARouterB"
+        move from="HostBRouterA" to="HostBRouterA"
+        roles "app"
+        set "reports" "0"
+    }
+    action "outside_a" description="the host goes to /w/a" {
+        move from="B" to="A"
+        move from="HostBRouterA" to="A"
+        roles "app"
+        set "reports" "0"
+    }
+    action "outside_b" description="the host goes to /w/b" {
+        move from="A" to="B"
+        move from="HostARouterB" to="B"
+        roles "app"
+        set "reports" "0"
+    }
+    action "inside_a" description="the router navigates to /a, also when that is the path the host gave last" {
+        move from="B" to="A"
+        move from="HostARouterB" to="A"
+        roles "app"
+        set "reports" "1"
+    }
+    action "inside_b" description="the router navigates to /b, also when that is the path the host gave last" {
+        move from="A" to="B"
+        move from="HostBRouterA" to="B"
+        roles "app"
+        set "reports" "1"
+    }
+    action "inside_a_refused" description="the router navigates to /a and the host stays" {
+        move from="B" to="HostBRouterA"
+        roles "app"
+        set "reports" "1"
+    }
+    action "inside_b_refused" description="the router navigates to /b and the host stays" {
+        move from="A" to="HostARouterB"
+        roles "app"
+        set "reports" "1"
+    }
+    action "inside_rewritten" description="the router navigates to /old and the host goes to /w/b instead" {
+        move from="A" to="B"
+        roles "app"
+        set "reports" "1"
+    }
+    action "both_at_once" description="one render brings the host at /w/b and the router at /c: the host wins" {
+        move from="A" to="B"
+        roles "app"
+        set "reports" "0"
+    }
+    action "crossed" description="the host goes to /w/b; before the router renders it, it navigates back to /a" {
+        move from="A" to="A"
+        roles "app"
+        set "reports" "1"
+    }
+}
