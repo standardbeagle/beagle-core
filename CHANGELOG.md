@@ -21,6 +21,20 @@ Both packages, `@standardbeagle/virtual-router` and `@standardbeagle/data-router
 - **New package README.** Replaced the README with examples for standalone use, connectors, query and hash
   hooks, and server rendering.
 - **MIT license.** The package now names its license and includes the text. The repository has the same one.
+- **A host that redirects back at once is no longer sent forward again.** On React 18, when the host went to an
+  address and left it before the router had rendered it (a redirect or a guard), a connector sent the host to
+  the abandoned address again. That added a history entry, or left the user there if the guard redirects once.
+
+Behavior change:
+- **`externalPath` without `onChange`:** if the host's address arrives late and equals the start path, the app
+  keeps its own page. 1.4.0 followed the host.
+
+Known issues, also in 1.4.0:
+- **A refused navigation can leave the host and the app on different addresses.** This happens when the app
+  navigates and the host refuses before the new page has rendered, for example with a React Router loader
+  redirect or `useBlocker`. They stay apart until the host goes to another address.
+- **A navigation made as the host arrives can be dropped.** This happens when the app navigates in the same
+  commit in which the host arrives at an address with a query or an encoded character.
 
 ## 1.4.0 (2026-12-17)
 
