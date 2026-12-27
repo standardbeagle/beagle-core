@@ -3,8 +3,8 @@ layout: home
 
 hero:
   name: "Virtual Router"
-  text: "Routing inside a React component"
-  tagline: Run routes in memory on their own, or follow a part of your host router's address with a connector.
+  text: "Memory-only routing for React"
+  tagline: Internal component routing without touching the browser URL.
   actions:
     - theme: brand
       text: Get Started
@@ -14,8 +14,8 @@ hero:
       link: /api-docs
 
 features:
-  - title: Alone or With a Host Router
-    details: Run alone to keep the path in memory without changing the browser address. Add a connector to follow a part of the host router's address.
+  - title: No Browser URL Side Effects
+    details: Routes live entirely in component state. Your parent app's routing stays untouched.
   - title: Hook-Driven API
     details: usePath, useNavigate, useParams, useSearchParams — everything through standard React hooks.
   - title: Framework Connectors

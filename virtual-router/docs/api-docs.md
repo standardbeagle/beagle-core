@@ -10,25 +10,6 @@ Returns the current path string (without query or hash).
 const path = usePath(); // "/users/42"
 ```
 
-### `useUrlQuery()`
-
-Returns a `URLSearchParams` object for the host address's query string, and updates when only the query changes. Without a host connector, it reads from the virtual router's own path. Read values from it without mutating it, and call `navigate` to change the address.
-
-```tsx
-// Current address: "/users?sort=name"
-const query = useUrlQuery();
-query.get('sort'); // "name"
-```
-
-### `useUrlHash()`
-
-Returns the hash without `#`. It updates when only the hash changes. With a connector, it returns `""` on the server and during hydration, then reads the browser's hash. A standalone `PathProvider` reads the hash from its own path, even on the server.
-
-```tsx
-// Current address: "/users#details"
-const hash = useUrlHash(); // "details"
-```
-
 ### `useNavigate()`
 
 Returns a function to navigate to a new path.
@@ -81,7 +62,7 @@ an escaped delimiter into a real one. `useParams()` decodes.
 
 ### `useSearchParams()`
 
-Returns `{ search, query, hash }` from the router's own path. With a connector, use [`useUrlQuery()`](#useurlquery) and [`useUrlHash()`](#useurlhash) to read the host's address. `useSearchParams()` follows changes to the host's query and hash only while a mounted component uses either URL hook.
+Returns query string and hash from the current path.
 
 ```tsx
 // Current path: "/search?q=hello#results"
@@ -120,19 +101,19 @@ return held && (
 
 ### `useRouteError()`
 
-Returns the first error stored in `ErrorProvider`, or `null`.
+Returns the current route error, if any. Use inside an `ErrorProvider`.
 
 ### `useRouteErrors()`
 
-Returns `{ errors, addError, clearErrors, clearError }` from `ErrorProvider`, or `null` when you call it outside one. `clearError(timestamp)` removes the error with that timestamp.
+Returns all route errors. Use inside an `ErrorProvider`.
 
 ### `useFormData()`
 
-Returns the form fields stored in the hash, or `null`. A `POST` `Form` writes text fields to the hash when you supply `action` but no `onSubmit`. It omits files.
+Returns form data state for the current route. Use inside a `Form`.
 
 ### `useFormSubmission()`
 
-A placeholder that always returns the idle state (`{ isSubmitting: false, lastSubmission: null, error: null }`).
+Returns form submission handler. Use inside a `Form`.
 
 ## Components
 
@@ -142,9 +123,9 @@ Root provider that manages routing state.
 
 ```tsx
 <PathProvider
-  path="/"                // optional; overrides the host's path on the first render
+  path="/"               // initial path (required)
   basePath="/widgets"     // prefix stripped from externalPath
-  externalPath={pathname} // controlled mode: host path, may include query and hash
+  externalPath={pathname} // controlled mode: driven by parent router
   onChange={onNavigate}   // called when internal navigation happens
 >
   {children}
@@ -153,9 +134,9 @@ Root provider that manages routing state.
 
 | Prop | Type | Description |
 |------|------|-------------|
-| `path` | `string` | Optional starting path. Defaults to `externalPath` without `basePath`, or `"/"` if you supply neither. |
+| `path` | `string` | Initial path. Required. |
 | `basePath` | `string` | Base path prefix for connector mode. Default `"/"`. |
-| `externalPath` | `string` | When set, the host controls the path. May include a query string and hash. |
+| `externalPath` | `string` | When set, path is controlled by an external source. |
 | `onChange` | `(path: string) => void` | Fires on internal navigation (not on external sync). |
 | `join` | `boolean` | Inside another `PathProvider`, join its router (see below). Without a parent, it keeps its own. |
 
@@ -242,6 +223,4 @@ Form handling components for managing form state within routes.
 
 ### `<ErrorProvider>`, `<RouterErrorBoundary>`
 
-`<ErrorProvider>` stores errors that you add with `addError`.
-
-`<RouterErrorBoundary>` catches rendering errors in its children. It shows its `fallback` or a default message, and calls `onError` if you pass it. It does not add errors to `ErrorProvider`.
+Error boundary components for catching and displaying route-level errors.
