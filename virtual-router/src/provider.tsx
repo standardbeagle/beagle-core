@@ -1,10 +1,11 @@
-import { useReducer, createContext, useCallback, useContext, useLayoutEffect, useMemo, useEffect, useRef, useState, ReactNode, Dispatch } from 'react';
+import { useReducer, createContext, useCallback, useContext, useMemo, useEffect, useRef, useState, ReactNode, Dispatch } from 'react';
 import { reducer } from './state/reducer';
 import { RouteContextData, Action, NavContext } from './types';
 import { defaultState, defaultRoute } from './state/reducer';
 import { matchPath } from './state/matchPath';
 import { combinePaths } from './state/combinePaths';
 import { createSyncAction } from './state/actions';
+import { useBrowserLayoutEffect } from './useBrowserLayoutEffect';
 
 export const PathContext = createContext(defaultState);
 export const PathDispatchContext = createContext<Dispatch<Action<any>> | null>(null);
@@ -109,7 +110,7 @@ function OwnProvider({ path, children, basePath = '/', externalPath, onChange }:
 
     // The state a navigation is judged against: kept current between a dispatch and the next render.
     const stateRef = useRef<NavContext>(state);
-    useLayoutEffect(() => { stateRef.current = state; }, [state]);
+    useBrowserLayoutEffect(() => { stateRef.current = state; }, [state]);
 
     const { register, ask } = useBlockers();
     const [held, setHeld] = useState<{ action: Action<any>; message: string; nextPath: string } | null>(null);
