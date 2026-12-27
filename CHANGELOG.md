@@ -20,6 +20,7 @@ Both packages, `@standardbeagle/virtual-router` and `@standardbeagle/data-router
   correct).
 - **New package README.** Replaced the README with examples for standalone use, connectors, query and hash
   hooks, and server rendering.
+- **MIT license.** The package now names its license and includes the text. The repository has the same one.
 
 ## 1.4.0 (2026-12-17)
 

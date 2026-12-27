@@ -131,4 +131,4 @@ Submit button with data manipulation capabilities.
 
 ## License
 
-ISC
+MIT

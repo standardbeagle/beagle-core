@@ -2,6 +2,7 @@
   "name": "@standardbeagle/data-router",
   "private": false,
   "version": "1.3.0",
+  "license": "MIT",
   "description": "Moves through a data structure with XPath expressions in memory, without touching the browser address.",
   "keywords": ["react", "router", "xpath", "data", "forms", "memory-router"],
   "homepage": "https://github.com/standardbeagle/beagle-core/tree/main/data-router#readme",
