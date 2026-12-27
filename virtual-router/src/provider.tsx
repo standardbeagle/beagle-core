@@ -208,13 +208,16 @@ export function OwnProvider({ path, children, basePath = '/', externalPath, onCh
     // them starts from it. Another path is left to the sync below, and so is a move that is not reported yet.
     const read = useCallback((next: string, path: string) => {
         const full = path + next;
+        const before = lastRead.current;
         // Another reader brought this already; the router may have moved on since.
-        if (readers.current > 1 && full === lastRead.current) return;
+        if (full === before) return;
         lastRead.current = full;
         suffixRef.current = next;
         const current = stateRef.current.path;
         if (current === full) {
-            hostPathRef.current = full;
+            // The host moved here too. A first reader cannot tell: the host may still have to make the
+            // router's last move but one, and then this one must be reported.
+            if (before !== null) hostPathRef.current = full;
         } else if (current === hostPathRef.current && samePath(current, path)) {
             hostPathRef.current = full;
             apply(createSyncAction(full) as Action<any>);
@@ -224,7 +227,10 @@ export function OwnProvider({ path, children, basePath = '/', externalPath, onCh
         readers.current += 1;
         return () => {
             readers.current -= 1;
-            if (readers.current === 0) suffixRef.current = '';
+            if (readers.current === 0) {
+                suffixRef.current = '';
+                lastRead.current = null;
+            }
         };
     }, []);
 

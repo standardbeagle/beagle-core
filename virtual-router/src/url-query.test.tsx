@@ -160,3 +160,12 @@ test('a second reader does not undo a navigation the host has not made yet', () 
     expect(screen.getByTestId('router').textContent).toBe('/a?q=2');
     expect(hostNavigate.mock.calls).toEqual([['/w/a?q=2']]);
 });
+
+test('going back to a page before the host has left it is reported, though its reader is new', () => {
+    location = { pathname: '/w/a', search: '?q=1' };
+    const page = (path: string) => <Route path={path}><Address key={path} /></Route>;
+    render(<ReactRouterConnector basePath="/w"><Routes match="best">{page('/a')}{page('/b')}</Routes></ReactRouterConnector>);
+    act(() => go('/b'));
+    act(() => go('/a?q=1'));
+    expect(hostNavigate.mock.calls).toEqual([['/w/b'], ['/w/a?q=1']]);
+});
