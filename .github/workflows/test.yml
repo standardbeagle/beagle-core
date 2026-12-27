@@ -78,3 +78,16 @@ jobs:
           node-version: 22
           cache: npm
       - run: scripts/test-hosts.sh ${{ matrix.react }} ${{ matrix.hosts }}
+
+  # The README's samples, taken from it: compiled and run against the packed package.
+  readme:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    name: virtual-router README
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: scripts/test-readme.sh

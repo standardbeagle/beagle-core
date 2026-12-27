@@ -1,56 +1,60 @@
 # beagle-core
 
-Virtual Router — memory-only, hook-based routing for React.
+This repository holds two packages:
 
-## Installation
+- [`@standardbeagle/virtual-router`](virtual-router/README.md): adds routing inside a React component. Run it alone to keep the path in memory, or add a connector to follow a part of the host router's address.
+- [`@standardbeagle/data-router`](data-router/README.md): moves through a data structure with XPath expressions in memory, without touching the browser address.
+
+## Install
 
 ```bash
 npm install @standardbeagle/virtual-router
 ```
 
-## Quick Start
-
-Wrap your component tree with `PathProvider` and use React hooks to navigate:
+## Example
 
 ```tsx
-import { PathProvider, Routes, Route, Link, usePath, useNavigate } from '@standardbeagle/virtual-router';
+import { Link, PathProvider, Route, Routes, useParams } from '@standardbeagle/virtual-router';
 
-function App() {
+const people = [
+  { id: '1', name: 'Ada' },
+  { id: '2', name: 'Grace' },
+];
+
+function PeopleList() {
+  return (
+    <ul>
+      {people.map((person) => (
+        <li key={person.id}>
+          <Link to={`/people/${person.id}`}>{person.name}</Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function PersonPage() {
+  const { id } = useParams();
+  const person = people.find((candidate) => candidate.id === id);
+  return (
+    <>
+      <h2>{person ? person.name : 'Nobody here'}</h2>
+      <Link to="/">All people</Link>
+    </>
+  );
+}
+
+export function PeoplePanel() {
   return (
     <PathProvider path="/">
-      <nav>
-        <Link to="/">Home</Link>
-        <Link to="/about">About</Link>
-      </nav>
-      <Routes>
-        <Route path="/">
-          <HomePage />
-        </Route>
-        <Route path="/about">
-          <AboutPage />
-        </Route>
+      <Routes match="best">
+        <Route path="/" element={<PeopleList />} />
+        <Route path="/people/:id" element={<PersonPage />} />
       </Routes>
     </PathProvider>
   );
 }
-
-function HomePage() {
-  const navigate = useNavigate();
-  return <button onClick={() => navigate('/about')}>Go to About</button>;
-}
-
-function AboutPage() {
-  const path = usePath();
-  return <div>Current path: {path}</div>;
-}
 ```
-
-## Features
-
-- **Memory-only routing**: Routes live entirely in component state—no browser URL changes
-- **Hook-based API**: `usePath`, `useNavigate`, `useParams`, `useSearchParams`, `useNavigation`
-- **Framework connectors**: Embed inside React Router, Next.js, or TanStack Router apps
-- **Full navigation history**: Built-in back/forward navigation with history tracking
 
 ## Documentation
 
