@@ -3,12 +3,38 @@
 Both packages, `@standardbeagle/virtual-router` and `@standardbeagle/data-router`, share one version
 (`scripts/version.sh`).
 
-## Unreleased
+## virtual-router 1.5.0
 
-### virtual-router
+- **Read the host's query and hash with `useUrlQuery()` and `useUrlHash()`.** Both hooks update when only the
+  query or hash changes. `usePath()` still returns the path alone. Connectors follow only the host's path when
+  an app uses neither hook.
+- **Connectors start on the host's route.** A connector without `path` now renders the route for the host's
+  address on the server and on the first browser render if the host knows the path. Pass `path="/"` to keep
+  the 1.4 behavior. `path` on `PathProvider` is now optional.
+- **Connectors ship TypeScript declarations.** The connector declaration files were empty in 1.4, so importing
+  a connector was an error in TypeScript.
+- **`NextRouterConnector` works in the Pages Router without `transpilePackages`.** It also no longer fails
+  while Next.js does not know the path of a page yet.
+- **No `useLayoutEffect` warning on React 18 server renders.** Server rendering in development no longer logs
+  "useLayoutEffect does nothing on the server" for each `PathProvider` (introduced in 1.4.0; the HTML was
+  correct).
+- **New package README.** Replaced the README with examples for standalone use, connectors, query and hash
+  hooks, and server rendering.
+- **MIT license.** The package now names its license and includes the text. The repository has the same one.
+- **A host that redirects back at once is no longer sent forward again.** On React 18, when the host went to an
+  address and left it before the router had rendered it (a redirect or a guard), a connector sent the host to
+  the abandoned address again. That added a history entry, or left the user there if the guard redirects once.
 
-- On React 18, server rendering in development no longer logs "useLayoutEffect does nothing on the
-  server" for each `PathProvider`. New in 1.4.0; the HTML was correct.
+Behavior change:
+- **`externalPath` without `onChange`:** if the host's address arrives late and equals the start path, the app
+  keeps its own page. 1.4.0 followed the host.
+
+Known issues, also in 1.4.0:
+- **A refused navigation can leave the host and the app on different addresses.** This happens when the app
+  navigates and the host refuses before the new page has rendered, for example with a React Router loader
+  redirect or `useBlocker`. They stay apart until the host goes to another address.
+- **A navigation made as the host arrives can be dropped.** This happens when the app navigates in the same
+  commit in which the host arrives at an address with a query or an encoded character.
 
 ## 1.4.0 (2026-12-17)
 

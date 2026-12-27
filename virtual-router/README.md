@@ -335,3 +335,7 @@ You can upgrade from 1.4 to 1.5 without changing your code. `usePath()` and `use
 - **React 18**: Server rendering no longer logs `useLayoutEffect` warnings.
 
 See the [changelog](https://github.com/standardbeagle/beagle-core/blob/main/CHANGELOG.md) for the full list of changes.
+
+## License
+
+MIT
