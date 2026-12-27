@@ -3,6 +3,13 @@
 Both packages, `@standardbeagle/virtual-router` and `@standardbeagle/data-router`, share one version
 (`scripts/version.sh`).
 
+## Unreleased
+
+### virtual-router
+
+- On React 18, server rendering in development no longer logs "useLayoutEffect does nothing on the
+  server" for each `PathProvider`. New in 1.4.0; the HTML was correct.
+
 ## 1.4.0 (2026-12-17)
 
 ### data-router
