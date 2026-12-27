@@ -37,6 +37,8 @@ function App() {
 }
 ```
 
+Used like this, the path stays in memory and the browser address does not change; for an app with its own router, see [connectors](/connectors).
+
 ## Reading the Current Path
 
 ```tsx

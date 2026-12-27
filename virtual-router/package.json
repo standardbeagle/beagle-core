@@ -2,6 +2,9 @@
   "name": "@standardbeagle/virtual-router",
   "private": false,
   "version": "1.4.0",
+  "description": "Routes inside a React component, alone in memory or following a host router under a base path.",
+  "keywords": ["react", "router", "routing", "nested-router", "embedded", "memory-router", "react-router", "nextjs", "tanstack-router"],
+  "homepage": "https://dev.standardbeagle.com/beagle-core/",
   "type": "module",
   "files": [
     "/dist"

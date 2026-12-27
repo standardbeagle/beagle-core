@@ -20,7 +20,7 @@ npm install @standardbeagle/data-router
 ## Basic Usage
 
 ```tsx
-import { DataProvider, useXPath, useData, Link, Form, Button } from '@standardbeagle/data-router';
+import { DataProvider, useXPath, useTargetData, Link, Form, Button } from '@standardbeagle/data-router';
 
 // Initialize with some data
 const initialData = {

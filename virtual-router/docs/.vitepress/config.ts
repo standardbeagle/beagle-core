@@ -3,7 +3,7 @@ import { defineConfig } from 'vitepress'
 // https://vitepress.dev/reference/site-config
 export default defineConfig({
   title: "Virtual Router",
-  description: "Memory-only, hook-based routing for React",
+  description: "Routes inside a React component, alone in memory or following a host router under a base path.",
   base: '/beagle-core/',
 
   // Google-only removal (2026-09-25): the whole dev host is disowned from
