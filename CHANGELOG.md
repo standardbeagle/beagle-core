@@ -3,12 +3,23 @@
 Both packages, `@standardbeagle/virtual-router` and `@standardbeagle/data-router`, share one version
 (`scripts/version.sh`).
 
-## Unreleased
+## virtual-router 1.5.0
 
-### virtual-router
-
-- On React 18, server rendering in development no longer logs "useLayoutEffect does nothing on the
-  server" for each `PathProvider`. New in 1.4.0; the HTML was correct.
+- **Read the host's query and hash with `useUrlQuery()` and `useUrlHash()`.** Both hooks update when only the
+  query or hash changes. `usePath()` still returns the path alone. Connectors follow only the host's path when
+  an app uses neither hook.
+- **Connectors start on the host's route.** A connector without `path` now renders the route for the host's
+  address on the server and on the first browser render if the host knows the path. Pass `path="/"` to keep
+  the 1.4 behavior. `path` on `PathProvider` is now optional.
+- **Connectors ship TypeScript declarations.** The connector declaration files were empty in 1.4, so importing
+  a connector was an error in TypeScript.
+- **`NextRouterConnector` works in the Pages Router without `transpilePackages`.** It also no longer fails
+  while Next.js does not know the path of a page yet.
+- **No `useLayoutEffect` warning on React 18 server renders.** Server rendering in development no longer logs
+  "useLayoutEffect does nothing on the server" for each `PathProvider` (introduced in 1.4.0; the HTML was
+  correct).
+- **New package README.** Replaced the README with examples for standalone use, connectors, query and hash
+  hooks, and server rendering.
 
 ## 1.4.0 (2026-12-17)
 
