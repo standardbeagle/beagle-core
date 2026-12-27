@@ -103,13 +103,13 @@ Uses `useLocation()` and `useNavigate()` from `@tanstack/react-router`.
 
 `useUrlQuery()` and `useUrlHash()` read the query string and hash from the host address. They update even when only the query or hash changes. `usePath()` returns only the path and never includes the query string or hash.
 
-Until a component calls `useUrlQuery()` or `useUrlHash()`, the router follows the host's path alone. While neither hook is used, `useSearchParams()`, `useNavigation()`, and `useHistory()` do not see the host's query or hash.
+The connector follows changes to the host's query and hash only while a mounted component uses `useUrlQuery()` or `useUrlHash()`. When the last such component unmounts, `useSearchParams()`, `useNavigation()`, and `useHistory()` can still return values the router already stored.
 
 In the Next.js App Router, a page rendered at build time (such as one using `generateStaticParams`) needs a React `<Suspense>` boundary around components that call `useUrlQuery()` or `useUrlHash()`, just like Next.js's `useSearchParams()`. If you omit it, `next build` reports the missing boundary. Pages that do not call those hooks need no extra wrapper.
 
 ## First Render
 
-When you leave out `path` on a connector, both the server and the first render in the browser show the page for the host's address. If you pass `path`, that prop controls the first render and the host's address takes over afterward.
+Without `path`, a connector starts on the host's route if the host knows it. If you pass `path`, it sets the first route. The connector then follows the host. Next.js pages rendered at build time get the query after hydration. In the Pages Router, an automatically static catch-all page also starts at `"/"` unless you pass `path`.
 
 ## ConnectorProps
 
@@ -123,9 +123,10 @@ All connectors accept the same props:
 
 ## Manual Controlled Mode
 
-You can skip the connector components and use `PathProvider` directly in controlled mode. `path` is optional and no longer needed; `externalPath` may include the query string and hash:
+You can use `PathProvider` directly with another router. Pass the host's path, including `basePath`, to `externalPath`. You can include the query and hash. `onChange` receives the new path with `basePath` included. Omit `path` unless you want to override the starting route:
 
 ```tsx
+import { useState } from 'react';
 import { PathProvider } from '@standardbeagle/virtual-router';
 
 function CustomConnector() {

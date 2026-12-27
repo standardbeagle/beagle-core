@@ -22,7 +22,7 @@ query.get('sort'); // "name"
 
 ### `useUrlHash()`
 
-Returns the hash of the host address without `#`, and updates when only the hash changes. Without a host connector, it reads from the virtual router's own path. On the server and while the page hydrates, it returns `""`, then updates to the browser's hash.
+Returns the hash without `#`. It updates when only the hash changes. With a connector, it returns `""` on the server and during hydration, then reads the browser's hash. A standalone `PathProvider` reads the hash from its own path, even on the server.
 
 ```tsx
 // Current address: "/users#details"
@@ -81,7 +81,7 @@ an escaped delimiter into a real one. `useParams()` decodes.
 
 ### `useSearchParams()`
 
-Returns the query string and hash from the router's own path. Under a connector, use [`useUrlQuery()`](#useurlquery) and [`useUrlHash()`](#useurlhash) instead; `useSearchParams()` follows the host's query only while a component calls one of those two hooks.
+Returns `{ search, query, hash }` from the router's own path. With a connector, use [`useUrlQuery()`](#useurlquery) and [`useUrlHash()`](#useurlhash) to read the host's address. `useSearchParams()` follows changes to the host's query and hash only while a mounted component uses either URL hook.
 
 ```tsx
 // Current path: "/search?q=hello#results"
@@ -128,7 +128,7 @@ Returns `{ errors, addError, clearErrors, clearError }` from `ErrorProvider`, or
 
 ### `useFormData()`
 
-Returns the fields that a `POST` `Form` put into the hash, or `null`.
+Returns the form fields stored in the hash, or `null`. A `POST` `Form` writes text fields to the hash when you supply `action` but no `onSubmit`. It omits files.
 
 ### `useFormSubmission()`
 
@@ -142,7 +142,7 @@ Root provider that manages routing state.
 
 ```tsx
 <PathProvider
-  path="/"                // starting path (optional; defaults to externalPath, else "/")
+  path="/"                // optional; overrides the host's path on the first render
   basePath="/widgets"     // prefix stripped from externalPath
   externalPath={pathname} // controlled mode: host path, may include query and hash
   onChange={onNavigate}   // called when internal navigation happens
@@ -153,7 +153,7 @@ Root provider that manages routing state.
 
 | Prop | Type | Description |
 |------|------|-------------|
-| `path` | `string` | Optional starting path. Defaults to `externalPath`, else `"/"`. |
+| `path` | `string` | Optional starting path. Defaults to `externalPath` without `basePath`, or `"/"` if you supply neither. |
 | `basePath` | `string` | Base path prefix for connector mode. Default `"/"`. |
 | `externalPath` | `string` | When set, the host controls the path. May include a query string and hash. |
 | `onChange` | `(path: string) => void` | Fires on internal navigation (not on external sync). |
