@@ -1,7 +1,12 @@
 import { useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { PathProvider } from '../provider';
+import { OwnProvider, type HostAddress } from '../provider';
 import type { ConnectorProps } from './types';
+
+function useHostAddress(): HostAddress {
+    const { search = '', hash = '' } = useLocation();
+    return { search, hash };
+}
 
 export function ReactRouterConnector({ basePath, children, path }: ConnectorProps) {
     const location = useLocation();
@@ -12,13 +17,14 @@ export function ReactRouterConnector({ basePath, children, path }: ConnectorProp
     }, [navigate]);
 
     return (
-        <PathProvider
-            path={path ?? '/'}
+        <OwnProvider
+            path={path}
             basePath={basePath}
             externalPath={location.pathname}
             onChange={handleChange}
+            useHostAddress={useHostAddress}
         >
             {children}
-        </PathProvider>
+        </OwnProvider>
     );
 }

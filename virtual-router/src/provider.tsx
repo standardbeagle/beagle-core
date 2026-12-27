@@ -1,4 +1,4 @@
-import { useReducer, createContext, useCallback, useContext, useMemo, useEffect, useRef, useState, ReactNode, Dispatch } from 'react';
+import { useReducer, createContext, useCallback, useContext, useMemo, useEffect, useRef, useState, useSyncExternalStore, ReactNode, Dispatch } from 'react';
 import { reducer } from './state/reducer';
 import { RouteContextData, Action, NavContext } from './types';
 import { defaultState, defaultRoute } from './state/reducer';
@@ -32,14 +32,38 @@ interface RouterHandle {
     readonly dispatch: (action: Action<any>) => void;
     readonly register: (blocker: NavigationBlocker) => () => void;
     readonly held: BlockedNavigation | null;
+    /** The router that owns the location: this one, or the one it has joined. */
+    readonly root: RootLocation;
+}
+
+/** The query and hash of the host's address as written in it: '?a=1' and '#top', or ''. */
+export interface HostAddress {
+    readonly search: string;
+    /** null while the host does not know it yet. */
+    readonly hash: string | null;
+}
+
+interface RootLocation {
+    /** The router's path, with the query and hash it has itself. */
+    readonly path: string;
+    /** The host's path as the router writes it; undefined without a host. */
+    readonly hostPath?: string;
+    /** A hook of the host's router. Only components that read the query or hash run it. */
+    readonly useHostAddress: () => HostAddress | null;
+    /** Tells the router the query and hash a reading component found in the host. */
+    readonly read: (suffix: string, hostPath: string) => void;
+    /** Counts a component that reads them; the result ends it. */
+    readonly addReader: () => () => void;
 }
 
 const RouterContext = createContext<RouterHandle | null>(null);
 
 interface PathProviderProps {
-    path: string;
+    /** The path to start at. Without one the router starts at `externalPath`, or at '/'. */
+    path?: string;
     children: ReactNode;
     basePath?: string;
+    /** The host router's path, for a router that follows it. */
     externalPath?: string;
     onChange?: (path: string) => void;
     /**
@@ -67,6 +91,26 @@ function prependBasePath(basePath: string, internalPath: string): string {
     return basePath + internalPath;
 }
 
+/** The path part and what follows it: ['/a', '?x=1#top']. */
+function splitSuffix(path: string): [string, string] {
+    const cut = path.search(/[?#]/);
+    return cut === -1 ? [path, ''] : [path.slice(0, cut), path.slice(cut)];
+}
+
+/** The same place, though a host may write it encoded or with a trailing slash. */
+function samePath(a: string, b: string): boolean {
+    const plain = (path: string) => {
+        const [base] = splitSuffix(path);
+        const trimmed = base.length > 1 ? base.replace(/\/$/, '') : base;
+        try {
+            return decodeURI(trimmed);
+        } catch {
+            return trimmed;
+        }
+    };
+    return plain(a) === plain(b);
+}
+
 export function PathProvider(props: PathProviderProps) {
     const parent = useContext(RouterContext);
     const route = useContext(RouteContext);
@@ -75,9 +119,20 @@ export function PathProvider(props: PathProviderProps) {
         const base = props.basePath && props.basePath !== '/'
             ? props.basePath
             : route.routePath.endsWith('*') && route.routePath !== '*' ? (route as RouteContextData & { path?: string }).path ?? '/' : '/';
-        return <JoinedProvider parent={parent} base={base} initialPath={props.path}>{props.children}</JoinedProvider>;
+        return <JoinedProvider parent={parent} base={base} initialPath={props.path ?? '/'}>{props.children}</JoinedProvider>;
     }
     return <OwnProvider {...props} />;
+}
+
+const useNoHostAddress = () => null;
+
+interface OwnProviderProps extends PathProviderProps {
+    /**
+     * For the connectors, whose `externalPath` has no query or hash: reads those from the host's router.
+     * A hook that components call, not a value: in Next.js a component that reads the query opts its page
+     * out of static rendering, which only a component that asks for the query may do.
+     */
+    useHostAddress?: () => HostAddress | null;
 }
 
 function useBlockers() {
@@ -98,19 +153,18 @@ function useBlockers() {
     return { register, ask };
 }
 
-function OwnProvider({ path, children, basePath = '/', externalPath, onChange }: PathProviderProps) {
-    const initialState = useMemo(() =>
-        path ? { path: path, history: [], location: 0 } : defaultState,
-        [path]
-    );
-
-    const [state, rawDispatch] = useReducer(reducer, initialState);
+/** A provider with a router of its own. The connectors use it directly, to pass `useHostAddress`. */
+export function OwnProvider({ path, children, basePath = '/', externalPath, onChange, useHostAddress = useNoHostAddress }: OwnProviderProps) {
+    const [state, rawDispatch] = useReducer(reducer, undefined, (): NavContext => {
+        const start = path === undefined && externalPath !== undefined ? stripBasePath(basePath, externalPath) : path;
+        return start ? { path: start, history: [], location: 0 } : defaultState;
+    });
     // The path the host router is known to have: the last one it handed in or was told through onChange.
     const hostPathRef = useRef(state.path);
 
-    // The state a navigation is judged against: kept current between a dispatch and the next render.
+    // The state a navigation is judged against: where the router is after every move so far, rendered or not.
+    // Only `apply` changes it. A render can show a state between two moves and must not take it back there.
     const stateRef = useRef<NavContext>(state);
-    useBrowserLayoutEffect(() => { stateRef.current = state; }, [state]);
 
     const { register, ask } = useBlockers();
     const [held, setHeld] = useState<{ action: Action<any>; message: string; nextPath: string } | null>(null);
@@ -144,13 +198,54 @@ function OwnProvider({ path, children, basePath = '/', externalPath, onChange }:
         cancel: () => setHeld(null),
     }, [held, apply]);
 
+    // The host's query and hash, known only while a component reads them. Without a reader the router
+    // follows the host's path alone.
+    const readers = useRef(0);
+    const suffixRef = useRef('');
+    const lastRead = useRef<string | null>(null);
+
+    // Called before the effects of the components that see the new query, so that a navigation in one of
+    // them starts from it. Another path is left to the sync below, and so is a move that is not reported yet.
+    const read = useCallback((next: string, path: string) => {
+        const full = path + next;
+        const before = lastRead.current;
+        // Another reader brought this already; the router may have moved on since.
+        if (full === before) return;
+        lastRead.current = full;
+        suffixRef.current = next;
+        const current = stateRef.current.path;
+        if (current === full) {
+            // The host moved here too. A first reader cannot tell: the host may still have to make the
+            // router's last move but one, and then this one must be reported.
+            if (before !== null) hostPathRef.current = full;
+        } else if (current === hostPathRef.current && samePath(current, path)) {
+            hostPathRef.current = full;
+            apply(createSyncAction(full) as Action<any>);
+        }
+    }, [apply]);
+    const addReader = useCallback(() => {
+        readers.current += 1;
+        return () => {
+            readers.current -= 1;
+            if (readers.current === 0) {
+                suffixRef.current = '';
+                lastRead.current = null;
+            }
+        };
+    }, []);
+
     // Sync from external router → internal state
+    const hostPath = externalPath === undefined ? undefined : stripBasePath(basePath, externalPath);
     useEffect(() => {
-        if (externalPath === undefined) return;
-        const internalPath = stripBasePath(basePath, externalPath);
-        hostPathRef.current = internalPath;
-        if (internalPath !== state.path) {
-            apply(createSyncAction(internalPath) as Action<any>);
+        if (hostPath === undefined) return;
+        const full = hostPath + suffixRef.current;
+        // `read` has followed the host already, which this render does not show yet.
+        const followed = readers.current > 0 && full === hostPathRef.current && samePath(state.path, full);
+        hostPathRef.current = full;
+        // Judged by the path of this render: a child's effect may have navigated on from it, and that move
+        // is still to be reported.
+        if (full !== state.path && !followed) {
+            apply(createSyncAction(full) as Action<any>);
         }
     }, [externalPath, basePath]);
 
@@ -177,7 +272,9 @@ function OwnProvider({ path, children, basePath = '/', externalPath, onChange }:
             path: match.path
         };
     }, [state.path]);
-    const handle = useMemo<RouterHandle>(() => ({ state, dispatch, register, held: blocked }), [state, dispatch, register, blocked]);
+    const root = useMemo<RootLocation>(() => ({ path: state.path, hostPath, useHostAddress, read, addReader }),
+        [state.path, hostPath, useHostAddress, read, addReader]);
+    const handle = useMemo<RouterHandle>(() => ({ state, dispatch, register, held: blocked, root }), [state, dispatch, register, blocked, root]);
 
     return (
         <RouterContext.Provider value={handle}>
@@ -246,7 +343,8 @@ function JoinedProvider({ parent, base, initialPath, children }: { parent: Route
         const match = matchPath('*', state.path);
         return { routePath: '*', data: {}, query: match.query, hash: match.hash, path: match.path };
     }, [state.path]);
-    const handle = useMemo<RouterHandle>(() => ({ state, dispatch, register, held }), [state, dispatch, register, held]);
+    const root = parent.root;
+    const handle = useMemo<RouterHandle>(() => ({ state, dispatch, register, held, root }), [state, dispatch, register, held, root]);
 
     return (
         <RouterContext.Provider value={handle}>
@@ -276,3 +374,62 @@ export function useBlockedNavigation(): BlockedNavigation | null {
     return useContext(RouterContext)?.held ?? null;
 }
 
+/** The hash of the router's path if it is at the host's path and query, else ''. */
+function ownHash(path: string, hostPath: string | undefined, hostSearch: string): string {
+    const [, suffix] = splitSuffix(path);
+    const [search, ...hash] = suffix.split('#');
+    const same = hostPath !== undefined && samePath(path, hostPath)
+        && new URLSearchParams(search).toString() === new URLSearchParams(hostSearch).toString();
+    return same && hash.length ? `#${hash.join('#')}` : '';
+}
+
+/**
+ * The query and hash of the address: the host's under a connector, else the router's own. While the router
+ * is on a path the host has not followed to yet, or the host on one the router has not, the router's own
+ * belong to the path that is shown.
+ */
+function useAddressSuffix(): string {
+    const root = useContext(RouterContext)?.root;
+    // The hook is the provider's for its whole life, so a component always runs the same one.
+    const host = (root?.useHostAddress ?? useNoHostAddress)();
+    const hostPath = root?.hostPath;
+    const hostAt = host && hostPath + host.search;
+    const last = useRef<{ at: string | null; hash: string }>({ at: null, hash: '' });
+    // A hash the host does not know yet: as it was at the same address, that of the router's own move, or none.
+    const hash = host && (host.hash ?? (last.current.at === hostAt ? last.current.hash : ownHash(root!.path, hostPath, host.search)));
+    const hostSuffix = host && host.search + hash;
+    const addReader = root?.addReader;
+    const read = root?.read;
+    useBrowserLayoutEffect(() => { last.current = { at: hostAt, hash: hash ?? '' }; }, [hostAt, hash]);
+    useBrowserLayoutEffect(() => addReader?.(), [addReader]);
+    useBrowserLayoutEffect(() => {
+        if (hostSuffix !== null && hostPath !== undefined) read?.(hostSuffix, hostPath);
+    }, [read, hostSuffix, hostPath]);
+
+    if (!root) return '';
+    if (hostSuffix !== null && hostPath !== undefined && samePath(root.path, hostPath)) return hostSuffix;
+    return splitSuffix(root.path)[1];
+}
+
+/**
+ * The query of the address, also when only the query changes. Under a connector it is the query of the
+ * host's address; without a host it is the query of the router's own path.
+ */
+export function useUrlQuery(): URLSearchParams {
+    const [search] = useAddressSuffix().split('#');
+    return useMemo(() => new URLSearchParams(search), [search]);
+}
+
+const neverChanges = () => () => {};
+
+/**
+ * The hash of the address without its '#', also when only the hash changes. A browser does not send it to
+ * the server, so under a connector it is '' there and while the page hydrates.
+ */
+export function useUrlHash(): string {
+    const suffix = useAddressSuffix();
+    const cut = suffix.indexOf('#');
+    const hash = cut === -1 ? '' : suffix.slice(cut + 1);
+    const hosted = useContext(RouterContext)?.root.hostPath !== undefined;
+    return useSyncExternalStore(neverChanges, () => hash, () => (hosted ? '' : hash));
+}
