@@ -1,0 +1,252 @@
+// The address of a host router and what a connector's router shows of it: path, query and hash. The host
+// owns the address; the router moves at once and tells the host, each move of its own exactly once and
+// nothing else. `strays` counts what was on the screen, even for one commit, that was neither the address
+// before the step nor one the step goes through.
+//   statewalk check host-address.kdl
+model "host-address"
+actor "app" role="app"
+
+machine "Address" {
+    state "None" unborn=#true
+    state "Served" observe="the server's HTML for /w/a?q=1: that page and query, not the start route"
+    state "A" observe="host at /w/a, router showing it"
+    state "A1" initial=#true observe="host at /w/a?q=1, router showing it"
+    state "A2" observe="host at /w/a?q=2, router showing it"
+    state "AH" observe="host at /w/a?q=2#top, router showing it"
+    state "B1" observe="host at /w/b?q=1, router showing it"
+    field "reports" type="int" initial=0 observe="navigations the router asked of the host in the last step"
+    field "strays" type="int" initial=0 observe="wrong addresses shown during the last step"
+    instance "p" initial="None"
+
+    action "open" creates=#true description="the host is at /w/a?q=1; the app mounts in the browser" {
+        move from="None" to="A1"
+        roles "app"
+        set "reports" "0"
+        set "strays" "0"
+    }
+    action "open_strict" creates=#true description="the same in StrictMode, which runs the effects twice" {
+        move from="None" to="A1"
+        roles "app"
+        set "reports" "0"
+        set "strays" "0"
+    }
+    action "serve" creates=#true description="the server renders /w/a?q=1" {
+        move from="None" to="Served"
+        roles "app"
+        set "reports" "0"
+        set "strays" "0"
+    }
+    action "hydrate" description="the browser takes the server's page over" {
+        move from="Served" to="A1"
+        roles "app"
+        set "reports" "0"
+        set "strays" "0"
+    }
+    action "hydrate_strict" description="the same in StrictMode" {
+        move from="Served" to="A1"
+        roles "app"
+        set "reports" "0"
+        set "strays" "0"
+    }
+    action "host_rerender" description="the host renders again at the same address" {
+        move from="A" to="A"
+        move from="A1" to="A1"
+        move from="A2" to="A2"
+        move from="AH" to="AH"
+        move from="B1" to="B1"
+        roles "app"
+        set "reports" "0"
+        set "strays" "0"
+    }
+    action "host_push_A" description="the host goes to /w/a" {
+        move from="A1" to="A"
+        move from="A2" to="A"
+        move from="AH" to="A"
+        move from="B1" to="A"
+        roles "app"
+        set "reports" "0"
+        set "strays" "0"
+    }
+    action "inside_A" description="the router navigates to /a" {
+        move from="A1" to="A"
+        move from="A2" to="A"
+        move from="AH" to="A"
+        move from="B1" to="A"
+        roles "app"
+        set "reports" "1"
+        set "strays" "0"
+    }
+    action "unread_A" description="while nothing reads the query, the host goes to /w/a" {
+        move from="A1" to="A"
+        move from="A2" to="A"
+        move from="AH" to="A"
+        move from="B1" to="A"
+        roles "app"
+        set "reports" "0"
+        set "strays" "0"
+    }
+    action "host_push_A1" description="the host goes to /w/a?q=1" {
+        move from="A" to="A1"
+        move from="A2" to="A1"
+        move from="AH" to="A1"
+        move from="B1" to="A1"
+        roles "app"
+        set "reports" "0"
+        set "strays" "0"
+    }
+    action "inside_A1" description="the router navigates to /a?q=1" {
+        move from="A" to="A1"
+        move from="A2" to="A1"
+        move from="AH" to="A1"
+        move from="B1" to="A1"
+        roles "app"
+        set "reports" "1"
+        set "strays" "0"
+    }
+    action "host_push_A2" description="the host goes to /w/a?q=2" {
+        move from="A" to="A2"
+        move from="A1" to="A2"
+        move from="AH" to="A2"
+        move from="B1" to="A2"
+        roles "app"
+        set "reports" "0"
+        set "strays" "0"
+    }
+    action "inside_A2" description="the router navigates to /a?q=2" {
+        move from="A" to="A2"
+        move from="A1" to="A2"
+        move from="AH" to="A2"
+        move from="B1" to="A2"
+        roles "app"
+        set "reports" "1"
+        set "strays" "0"
+    }
+    action "host_replace_A2" description="the host replaces its address with /w/a?q=2" {
+        move from="A" to="A2"
+        move from="A1" to="A2"
+        move from="AH" to="A2"
+        move from="B1" to="A2"
+        roles "app"
+        set "reports" "0"
+        set "strays" "0"
+    }
+    action "inside_A2_back_again" description="the router navigates to /a?q=2, Back in the browser, and to /a?q=2 again" {
+        move from="A" to="A2"
+        move from="A1" to="A2"
+        move from="AH" to="A2"
+        move from="B1" to="A2"
+        roles "app"
+        set "reports" "2"
+        set "strays" "0"
+    }
+    action "unread_inside_A2_back" description="while nothing reads the query, the router navigates to /a?q=2, then Back" {
+        move from="A" to="A"
+        move from="A1" to="A1"
+        move from="AH" to="AH"
+        move from="B1" to="B1"
+        roles "app"
+        set "reports" "1"
+        set "strays" "0"
+    }
+    action "unread_A2" description="while nothing reads the query, the host goes to /w/a?q=2" {
+        move from="A" to="A2"
+        move from="A1" to="A2"
+        move from="AH" to="A2"
+        move from="B1" to="A2"
+        roles "app"
+        set "reports" "0"
+        set "strays" "0"
+    }
+    action "host_push_AH" description="the host goes to /w/a?q=2#top" {
+        move from="A" to="AH"
+        move from="A1" to="AH"
+        move from="A2" to="AH"
+        move from="B1" to="AH"
+        roles "app"
+        set "reports" "0"
+        set "strays" "0"
+    }
+    action "inside_AH" description="the router navigates to /a?q=2#top" {
+        move from="A" to="AH"
+        move from="A1" to="AH"
+        move from="A2" to="AH"
+        move from="B1" to="AH"
+        roles "app"
+        set "reports" "1"
+        set "strays" "0"
+    }
+    action "host_push_B1" description="the host goes to /w/b?q=1" {
+        move from="A" to="B1"
+        move from="A1" to="B1"
+        move from="A2" to="B1"
+        move from="AH" to="B1"
+        roles "app"
+        set "reports" "0"
+        set "strays" "0"
+    }
+    action "inside_B1" description="the router navigates to /b?q=1" {
+        move from="A" to="B1"
+        move from="A1" to="B1"
+        move from="A2" to="B1"
+        move from="AH" to="B1"
+        roles "app"
+        set "reports" "1"
+        set "strays" "0"
+    }
+    action "inside_B1_back_again" description="the router navigates to /b?q=1, Back in the browser, and to /b?q=1 again" {
+        move from="A" to="B1"
+        move from="A1" to="B1"
+        move from="A2" to="B1"
+        move from="AH" to="B1"
+        roles "app"
+        set "reports" "2"
+        set "strays" "0"
+    }
+    action "unread_inside_B1_back" description="while nothing reads the query, the router navigates to /b?q=1, then Back" {
+        move from="A" to="A"
+        move from="A1" to="A1"
+        move from="A2" to="A2"
+        move from="AH" to="AH"
+        roles "app"
+        set "reports" "1"
+        set "strays" "0"
+    }
+    action "unread_B1" description="while nothing reads the query, the host goes to /w/b?q=1" {
+        move from="A" to="B1"
+        move from="A1" to="B1"
+        move from="A2" to="B1"
+        move from="AH" to="B1"
+        roles "app"
+        set "reports" "0"
+        set "strays" "0"
+    }
+    action "host_push_back" description="the host goes to /w/c?q=3, then Back in the browser" {
+        move from="A" to="A"
+        move from="A1" to="A1"
+        move from="A2" to="A2"
+        move from="AH" to="AH"
+        move from="B1" to="B1"
+        roles "app"
+        set "reports" "0"
+        set "strays" "0"
+    }
+    action "crossed" description="one render brings the host at /w/b?q=1 and the router at /c?q=3: the host wins" {
+        move from="A" to="B1"
+        move from="A1" to="B1"
+        move from="A2" to="B1"
+        move from="AH" to="B1"
+        roles "app"
+        set "reports" "0"
+        set "strays" "0"
+    }
+    action "host_push_wrong" description="the host goes to /w/a?q=wrong, which a component answers with ?q=1" {
+        move from="A" to="A1"
+        move from="A1" to="A1"
+        move from="A2" to="A1"
+        move from="AH" to="A1"
+        move from="B1" to="A1"
+        roles "app"
+        set "reports" "1"
+        set "strays" "0"
+    }
+}

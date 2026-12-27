@@ -56,3 +56,25 @@ jobs:
           node-version: 22
           cache: npm
       - run: scripts/test-react.sh ${{ matrix.react }}
+
+  # The connectors in real host applications, in Chromium: what the server sends, hydration, and the address
+  # in both directions.
+  hosts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - react: '18.2.0'
+            hosts: react-router-dom@6 @tanstack/react-router@1 next@14
+          - react: '19'
+            hosts: react-router-dom@7 @tanstack/react-router@1 next@16
+    name: virtual-router in its hosts on React ${{ matrix.react }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: scripts/test-hosts.sh ${{ matrix.react }} ${{ matrix.hosts }}

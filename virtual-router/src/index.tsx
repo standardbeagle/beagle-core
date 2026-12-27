@@ -9,7 +9,7 @@ import { selectRoute } from './state/selectRoute.ts';
 import { PathContext, PathDispatchContext, RouteContext } from './provider.tsx';
 import { navigate, back, forward } from './state/actions.ts';
 
-export { PathProvider, useNavigationBlocker, useBlockedNavigation } from './provider.tsx';
+export { PathProvider, useNavigationBlocker, useBlockedNavigation, useUrlQuery, useUrlHash } from './provider.tsx';
 export type { NavigationBlocker, BlockedNavigation } from './provider.tsx';
 export { selectRoute, routeSpecificity } from './state/selectRoute.ts';
 export { matchPath } from './state/matchPath.ts';

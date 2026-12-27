@@ -5,7 +5,8 @@ import dts from 'vite-plugin-dts';
 
 // https://vitejs.dev/config/
 export default defineConfig({
-  plugins: [react(), dts({ insertTypesEntry: true })],
+  // The declarations' own file list: tsconfig.json leaves the connectors out, whose routers are not installed here.
+  plugins: [react(), dts({ insertTypesEntry: true, include: ['src'], exclude: ['src/**/*.test.*'] })],
   build: {
     sourcemap: true,
     lib: {
@@ -25,7 +26,7 @@ export default defineConfig({
         /^react($|\/)/,
         /^react-dom($|\/)/,
         'react-router-dom',
-        'next/navigation',
+        'next/navigation.js',
         '@tanstack/react-router',
       ],
       output: {
@@ -34,7 +35,7 @@ export default defineConfig({
           'react/jsx-runtime': 'ReactJSXRuntime',
           'react-dom': 'ReactDOM',
           'react-router-dom': 'ReactRouterDOM',
-          'next/navigation': 'NextNavigation',
+          'next/navigation.js': 'NextNavigation',
           '@tanstack/react-router': 'TanStackRouter',
         },
       },
