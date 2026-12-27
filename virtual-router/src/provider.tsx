@@ -39,7 +39,8 @@ interface RouterHandle {
 /** The query and hash of the host's address as written in it: '?a=1' and '#top', or ''. */
 export interface HostAddress {
     readonly search: string;
-    readonly hash: string;
+    /** null while the host does not know it yet. */
+    readonly hash: string | null;
 }
 
 interface RootLocation {
@@ -201,21 +202,24 @@ export function OwnProvider({ path, children, basePath = '/', externalPath, onCh
     // follows the host's path alone.
     const readers = useRef(0);
     const suffixRef = useRef('');
-    const followHost = useCallback((path: string) => {
-        const full = path + suffixRef.current;
-        hostPathRef.current = full;
-        if (full !== stateRef.current.path) {
-            apply(createSyncAction(full) as Action<any>);
-        }
-    }, [apply]);
+    const lastRead = useRef<string | null>(null);
 
     // Called before the effects of the components that see the new query, so that a navigation in one of
     // them starts from it. Another path is left to the sync below, and so is a move that is not reported yet.
     const read = useCallback((next: string, path: string) => {
+        const full = path + next;
+        // Another reader brought this already; the router may have moved on since.
+        if (readers.current > 1 && full === lastRead.current) return;
+        lastRead.current = full;
         suffixRef.current = next;
         const current = stateRef.current.path;
-        if (current === hostPathRef.current && samePath(current, path)) followHost(path);
-    }, [followHost]);
+        if (current === full) {
+            hostPathRef.current = full;
+        } else if (current === hostPathRef.current && samePath(current, path)) {
+            hostPathRef.current = full;
+            apply(createSyncAction(full) as Action<any>);
+        }
+    }, [apply]);
     const addReader = useCallback(() => {
         readers.current += 1;
         return () => {
@@ -227,7 +231,16 @@ export function OwnProvider({ path, children, basePath = '/', externalPath, onCh
     // Sync from external router → internal state
     const hostPath = externalPath === undefined ? undefined : stripBasePath(basePath, externalPath);
     useEffect(() => {
-        if (hostPath !== undefined) followHost(hostPath);
+        if (hostPath === undefined) return;
+        const full = hostPath + suffixRef.current;
+        // `read` has followed the host already, which this render does not show yet.
+        const followed = readers.current > 0 && full === hostPathRef.current && samePath(state.path, full);
+        hostPathRef.current = full;
+        // Judged by the path of this render: a child's effect may have navigated on from it, and that move
+        // is still to be reported.
+        if (full !== state.path && !followed) {
+            apply(createSyncAction(full) as Action<any>);
+        }
     }, [externalPath, basePath]);
 
     // Sync from internal navigation → external router: report a path the host does not have. While a move
@@ -355,6 +368,15 @@ export function useBlockedNavigation(): BlockedNavigation | null {
     return useContext(RouterContext)?.held ?? null;
 }
 
+/** The hash of the router's path if it is at the host's path and query, else ''. */
+function ownHash(path: string, hostPath: string | undefined, hostSearch: string): string {
+    const [, suffix] = splitSuffix(path);
+    const [search, ...hash] = suffix.split('#');
+    const same = hostPath !== undefined && samePath(path, hostPath)
+        && new URLSearchParams(search).toString() === new URLSearchParams(hostSearch).toString();
+    return same && hash.length ? `#${hash.join('#')}` : '';
+}
+
 /**
  * The query and hash of the address: the host's under a connector, else the router's own. While the router
  * is on a path the host has not followed to yet, or the host on one the router has not, the router's own
@@ -364,10 +386,15 @@ function useAddressSuffix(): string {
     const root = useContext(RouterContext)?.root;
     // The hook is the provider's for its whole life, so a component always runs the same one.
     const host = (root?.useHostAddress ?? useNoHostAddress)();
-    const hostSuffix = host && host.search + host.hash;
+    const hostPath = root?.hostPath;
+    const hostAt = host && hostPath + host.search;
+    const last = useRef<{ at: string | null; hash: string }>({ at: null, hash: '' });
+    // A hash the host does not know yet: as it was at the same address, that of the router's own move, or none.
+    const hash = host && (host.hash ?? (last.current.at === hostAt ? last.current.hash : ownHash(root!.path, hostPath, host.search)));
+    const hostSuffix = host && host.search + hash;
     const addReader = root?.addReader;
     const read = root?.read;
-    const hostPath = root?.hostPath;
+    useBrowserLayoutEffect(() => { last.current = { at: hostAt, hash: hash ?? '' }; }, [hostAt, hash]);
     useBrowserLayoutEffect(() => addReader?.(), [addReader]);
     useBrowserLayoutEffect(() => {
         if (hostSuffix !== null && hostPath !== undefined) read?.(hostSuffix, hostPath);

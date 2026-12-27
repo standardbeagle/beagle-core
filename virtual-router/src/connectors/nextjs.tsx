@@ -13,12 +13,26 @@ function onHashChange(notify: () => void) {
     };
 }
 
+const plain = (path: string) => {
+    try {
+        return decodeURI(path).replace(/\/$/, '');
+    } catch {
+        return path.replace(/\/$/, '');
+    }
+};
+
 // Next.js has no hook for the hash, and its navigations fire no event. They do give useSearchParams a new
 // object, so this renders; getSnapshot is a new function each time, which makes React read it again after
-// the commit, when Next.js has written the address.
+// the commit, when Next.js has written the address. Until the browser's address is the one Next.js renders
+// (it is behind on a push and ahead on Back) its hash belongs to another page, and this one's is unknown.
 function useHostAddress(): HostAddress {
+    const pathname = usePathname() ?? '';
     const query = useSearchParams()?.toString() ?? '';
-    const hash = useSyncExternalStore(onHashChange, () => window.location.hash, () => '');
+    const hash = useSyncExternalStore(onHashChange, () => {
+        const { pathname: path, search, hash } = window.location;
+        // The end of the path: Next.js leaves the basePath of its configuration out.
+        return plain(path).endsWith(plain(pathname)) && new URLSearchParams(search).toString() === query ? hash : null;
+    }, () => '');
     return { search: query && `?${query}`, hash };
 }
 

@@ -147,3 +147,16 @@ test('the first render is the page of the host, unless the app names one', () =>
     expect(first('/')).toContain('start');
     vi.restoreAllMocks();
 });
+
+test('a second reader does not undo a navigation the host has not made yet', () => {
+    location = { pathname: '/w/a', search: '?q=1' };
+    const Router = () => <p data-testid="router">{useNavigation().path}</p>;
+    const app = (second: boolean) => (
+        <ReactRouterConnector basePath="/w"><Address /><Router />{second && <Address2 />}</ReactRouterConnector>
+    );
+    const { rerender } = render(app(false));
+    act(() => go('?q=2'));
+    rerender(app(true));
+    expect(screen.getByTestId('router').textContent).toBe('/a?q=2');
+    expect(hostNavigate.mock.calls).toEqual([['/w/a?q=2']]);
+});

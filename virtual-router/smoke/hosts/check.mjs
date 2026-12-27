@@ -42,6 +42,7 @@ for (const base of bases) {
     });
 
     let entries;
+    let before;
     const expectAt = async (step, address, added) => {
         const url = new URL(address, origin);
         const want = [`path ${url.pathname.slice(base.length)}`, `page ${url.pathname.slice(-1)}`,
@@ -58,6 +59,13 @@ for (const base of bases) {
         const length = await page.evaluate(() => history.length);
         if (added !== undefined) assert.equal(length - entries, added, `${base}: history entries of ${step}`);
         entries = length;
+        // No address on the way that never was one, such as the new query with the old hash.
+        const shown = await page.evaluate(() => (window.seen ?? []).splice(0));
+        const target = address.slice(base.length);
+        // Next.js mounts the page of another path anew, and tells its hash only after that.
+        const known = [before, target, ...(base === '/w' ? [] : [target.split('#')[0]])];
+        if (before) assert.deepEqual(shown.filter((at) => !known.includes(at)), [], `${base}: addresses shown by ${step} (${shown.join(' ')})`);
+        before = target;
     };
 
     await page.goto(`${origin}${base}/a?q=1#top`);
@@ -91,6 +99,7 @@ for (const base of bases) {
     await page.click('#host-replace');
     await expectAt('host replaces', `${base}/b?q=8`, 0);
     await page.reload();
+    before = undefined;
     await expectAt('reload', `${base}/b?q=8`, 0);
     assert.deepEqual(faults, [], `${base}: console`);
     await page.close();

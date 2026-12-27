@@ -1,6 +1,6 @@
 'use client';
 // The embedded part every host shows: its page, and the address as the hooks read it.
-import { Suspense } from 'react';
+import { Suspense, useEffect } from 'react';
 import { Link, Route, Routes, usePath, useUrlHash, useUrlQuery } from '@standardbeagle/virtual-router';
 
 function Query() {
@@ -11,13 +11,22 @@ function Hash() {
     return <p id="hash">{`hash ${useUrlHash()}`}</p>;
 }
 
+/** Keeps every address that an effect of the page could act on. */
+function Seen() {
+    const query = useUrlQuery();
+    const hash = useUrlHash();
+    const seen = `${usePath()}${query.size ? `?${query}` : ''}${hash && `#${hash}`}`;
+    useEffect(() => { (window.seen ??= []).push(seen); }, [seen]);
+    return null;
+}
+
 function Path() {
     return <p id="path">{`path ${usePath()}`}</p>;
 }
 
 /** `reads`: with the new hooks ('suspended': below a Suspense, as a statically rendered Next.js page needs). */
 export function Embedded({ reads = true }) {
-    const address = <><Query /><Hash /></>;
+    const address = <><Query /><Hash /><Seen /></>;
     return (
         <section>
             <Routes match="best">

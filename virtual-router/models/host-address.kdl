@@ -30,6 +30,30 @@ machine "Address" {
         set "reports" "0"
         set "strays" "0"
     }
+    action "open_wrong" creates=#true description="the app mounts at /w/a?q=wrong, which a component answers with ?q=1" {
+        move from="None" to="A1"
+        roles "app"
+        set "reports" "1"
+        set "strays" "0"
+    }
+    action "open_wrong_strict" creates=#true description="the same in StrictMode" {
+        move from="None" to="A1"
+        roles "app"
+        set "reports" "1"
+        set "strays" "0"
+    }
+    action "open_old" creates=#true description="the app mounts at /w/old, whose page goes on to /a?q=1 in an effect" {
+        move from="None" to="A1"
+        roles "app"
+        set "reports" "1"
+        set "strays" "0"
+    }
+    action "open_old_strict" creates=#true description="the same in StrictMode" {
+        move from="None" to="A1"
+        roles "app"
+        set "reports" "1"
+        set "strays" "0"
+    }
     action "serve" creates=#true description="the server renders /w/a?q=1" {
         move from="None" to="Served"
         roles "app"
@@ -247,6 +271,35 @@ machine "Address" {
         move from="B1" to="A1"
         roles "app"
         set "reports" "1"
+        set "strays" "0"
+    }
+    action "host_push_old" description="the host goes to /w/old, whose page goes on to /a?q=1 in an effect" {
+        move from="A" to="A1"
+        move from="A1" to="A1"
+        move from="A2" to="A1"
+        move from="AH" to="A1"
+        move from="B1" to="A1"
+        roles "app"
+        set "reports" "1"
+        set "strays" "0"
+    }
+    action "unread_old" description="the same while nothing reads the query" {
+        move from="A" to="A1"
+        move from="A1" to="A1"
+        move from="A2" to="A1"
+        move from="AH" to="A1"
+        move from="B1" to="A1"
+        roles "app"
+        set "reports" "1"
+        set "strays" "0"
+    }
+    action "agreed_A2" description="one render brings both the host and the router to /a?q=2" {
+        move from="A" to="A2"
+        move from="A1" to="A2"
+        move from="AH" to="A2"
+        move from="B1" to="A2"
+        roles "app"
+        set "reports" "0"
         set "strays" "0"
     }
 }

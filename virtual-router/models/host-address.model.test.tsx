@@ -99,8 +99,13 @@ function Reader() {
 }
 
 function Inside() {
-  world.navigate = router.useNavigate();
+  const navigate = router.useNavigate();
+  world.navigate = navigate;
   const path = router.usePath();
+  useEffect(() => {
+    // As an app does with a page that has moved.
+    if (path === '/old') navigate('/a?q=1');
+  }, [path, navigate]);
   useEffect(() => {
     world.path = path;
     world.settle();
@@ -173,8 +178,10 @@ const driver = (variant: Variant) => {
     world.reading = on;
     show();
   };
-  const open = (strict: boolean) => step(() => {
+  const open = (strict: boolean, at = '/a?q=1') => step(() => {
     strictly = strict;
+    world.host.entries = [`/w${at}`];
+    allowed.push(at);
     world.root = createRoot(world.container);
     show();
   });
@@ -210,6 +217,10 @@ const driver = (variant: Variant) => {
     actions: {
       open: open(false),
       open_strict: open(true),
+      open_wrong: open(false, '/a?q=wrong'),
+      open_wrong_strict: open(true, '/a?q=wrong'),
+      open_old: open(false, '/old'),
+      open_old_strict: open(true, '/old'),
       serve: step(() => {
         const error = console.error;
         // This runs beside a DOM, where React 18 warns about layout effects; server-render.test.tsx has none.
@@ -228,6 +239,15 @@ const driver = (variant: Variant) => {
         allowed.push('/a?q=wrong');
         world.host.push('/w/a?q=wrong');
       }),
+      host_push_old: step(() => {
+        allowed.push('/old');
+        world.host.push('/w/old');
+      }),
+      unread_old: step(reading(false), () => world.host.push('/w/old'), reading(true)),
+      agreed_A2: step(() => {
+        world.host.push('/w/a?q=2');
+        world.navigate('/a?q=2');
+      }),
       crossed: step(() => {
         world.host.push('/w/b?q=1');
         world.navigate('/c?q=3');
@@ -240,7 +260,7 @@ const driver = (variant: Variant) => {
       const shown = world.container.textContent!;
       const strays = world.shown.filter((address) => ![...allowed, inside()].includes(address));
       if (world.script.length) return { state: `Stuck at ${shown}, host at ${inside()}` };
-      const state = shown !== inside() ? `Host at ${inside()}, router at ${shown}` : world.root ? STATES[shown] : 'Served';
+      const state = shown !== inside() ? `Host at ${inside()}, router at ${shown}` : world.root ? STATES[shown] ?? `Both at ${shown}` : 'Served';
       return { state, fields: { reports: world.reports, strays: strays.length } };
     },
   });
@@ -250,12 +270,13 @@ const check = (variant: Variant, verify?: HookModelOptions['verify']) => hookMod
   model: join(dirname(fileURLToPath(import.meta.url)), 'host-address.kdl'),
   name: `statewalk host-address.kdl, ${variant}`,
   verify,
+  timeout: 300_000,
 });
 
 /** The model refuses the variant, at a step of this kind, and not because the driver failed. */
 const refusedAt = (action: RegExp): HookModelOptions['verify'] => (run) => {
   expect(run.ok).toBe(false);
-  expect(run.summary.errors).toBe(0);
+  expect(run.scenarios.filter(({ outcome }) => outcome === 'error').map(({ failure }) => failure?.message)).toEqual([]);
   expect(run.scenarios.filter(({ failure }) => action.test(failure?.at ?? '')).length).toBeGreaterThan(0);
 };
 
