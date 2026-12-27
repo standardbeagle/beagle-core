@@ -163,16 +163,26 @@ export function OwnProvider({ path, children, basePath = '/', externalPath, onCh
     const hostPathRef = useRef(state.path);
 
     // The state a navigation is judged against: where the router is after every move so far, rendered or not.
-    // Only `apply` changes it. A render can show a state between two moves and must not take it back there.
+    // Only `move` changes it. A render can show a state between two moves and must not take it back there.
     const stateRef = useRef<NavContext>(state);
+    // Whose move brought it there. A move of the app is owed to the host; one taken from the host never is,
+    // and the host's next address replaces it, whether this one was rendered or not.
+    const movedBy = useRef<'app' | 'host'>('app');
 
     const { register, ask } = useBlockers();
     const [held, setHeld] = useState<{ action: Action<any>; message: string; nextPath: string } | null>(null);
 
-    const apply = useCallback((action: Action<any>) => {
-        stateRef.current = reducer(stateRef.current, action);
+    const move = useCallback((by: 'app' | 'host', action: Action<any>) => {
+        const next = reducer(stateRef.current, action);
+        // A navigation to where the router is already does not make the host's move the app's.
+        if (by === 'host' || next.path !== stateRef.current.path) movedBy.current = by;
+        stateRef.current = next;
         rawDispatch(action);
     }, []);
+    const followHost = useCallback((full: string) => {
+        hostPathRef.current = full;
+        move('host', createSyncAction(full) as Action<any>);
+    }, [move]);
 
     // Every navigation asks the blockers first; one that refuses holds the navigation for the app.
     const dispatch = useCallback((action: Action<any>) => {
@@ -185,18 +195,18 @@ export function OwnProvider({ path, children, basePath = '/', externalPath, onCh
                 return;
             }
         }
-        apply(action);
-    }, [ask, apply]);
+        move('app', action);
+    }, [ask, move]);
 
     const blocked = useMemo<BlockedNavigation | null>(() => held && {
         message: held.message,
         nextPath: held.nextPath,
         proceed: () => {
             setHeld(null);
-            apply(held.action);
+            move('app', held.action);
         },
         cancel: () => setHeld(null),
-    }, [held, apply]);
+    }, [held, move]);
 
     // The host's query and hash, known only while a component reads them. Without a reader the router
     // follows the host's path alone.
@@ -219,10 +229,9 @@ export function OwnProvider({ path, children, basePath = '/', externalPath, onCh
             // router's last move but one, and then this one must be reported.
             if (before !== null) hostPathRef.current = full;
         } else if (current === hostPathRef.current && samePath(current, path)) {
-            hostPathRef.current = full;
-            apply(createSyncAction(full) as Action<any>);
+            followHost(full);
         }
-    }, [apply]);
+    }, [followHost]);
     const addReader = useCallback(() => {
         readers.current += 1;
         return () => {
@@ -239,14 +248,15 @@ export function OwnProvider({ path, children, basePath = '/', externalPath, onCh
     useEffect(() => {
         if (hostPath === undefined) return;
         const full = hostPath + suffixRef.current;
-        // `read` has followed the host already, which this render does not show yet.
-        const followed = readers.current > 0 && full === hostPathRef.current && samePath(state.path, full);
-        hostPathRef.current = full;
-        // Judged by the path of this render: a child's effect may have navigated on from it, and that move
-        // is still to be reported.
-        if (full !== state.path && !followed) {
-            apply(createSyncAction(full) as Action<any>);
+        // The router took this address already (in `read`), or told the host of it. Any move since is the
+        // app's, and still to be reported.
+        if (full === hostPathRef.current) return;
+        // The app reached it by itself in this render, and an effect of a child may have gone on from it.
+        if (movedBy.current === 'app' && full === state.path) {
+            hostPathRef.current = full;
+            return;
         }
+        followHost(full);
     }, [externalPath, basePath]);
 
     // Sync from internal navigation → external router: report a path the host does not have. While a move

@@ -3,7 +3,7 @@
 // `path-only` syncs the path without the query, `start-route` starts at a fixed route instead of the
 // host's page, `echo` reports every move, whoever made it.
 import { act } from '@testing-library/react';
-import { StrictMode, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { StrictMode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { expect, vi } from 'vitest';
@@ -53,6 +53,11 @@ interface World {
   /** Lets the script see whether the router has settled. */
   settle: () => void;
   reports: number;
+  /** The address the host leaves as soon as it has rendered it, as a guard does. */
+  bounce: string | null;
+  /** The addresses it left so in this step, and how often the router sent it to one of them after that. */
+  left: string[];
+  abandoned: number;
   shown: string[];
   /** What is still to happen in this step, each once the router shows the host's address. */
   script: Array<() => void>;
@@ -61,6 +66,12 @@ let world: World;
 
 function useHost() {
   const at = useSyncExternalStore(world.host.subscribe, world.host.address, world.host.address);
+  useLayoutEffect(() => {
+    if (at !== world.bounce) return;
+    world.bounce = null;
+    world.left.push(at);
+    world.host.back();
+  }, [at]);
   useEffect(() => {
     world.taken = at;
     world.settle();
@@ -79,6 +90,7 @@ vi.mock('react-router-dom', () => ({
 
 function report(to: string) {
   world.reports++;
+  if (world.left.includes(to)) world.abandoned++;
   // Two routers correcting each other would never settle; the count has already failed the step.
   if (world.reports < 6) world.host.push(to);
 }
@@ -169,6 +181,9 @@ const driver = (variant: Variant) => {
   /** One step: it counts its own reports, and may show the addresses the host has on the way. */
   const step = (first: () => void, ...then: Array<() => void>) => () => {
     world.reports = 0;
+    world.bounce = null;
+    world.left = [];
+    world.abandoned = 0;
     world.shown = [];
     world.script = [...then];
     allowed = [inside()];
@@ -189,6 +204,12 @@ const driver = (variant: Variant) => {
     strictly = strict;
     world.root = hydrateRoot(world.container, render(strict), { onRecoverableError: () => { world.shown.push('hydration mismatch'); } });
   });
+  const bounce = (to: string, move: () => void) => () => {
+    allowed.push(to);
+    world.bounce = `/w${to}`;
+    move();
+  };
+  const hostBounce = (to: string) => bounce(to, () => world.host.push(`/w${to}`));
   const targets = Object.entries(STATES).flatMap(([path, name]) => {
     const go = () => world.navigate(path);
     const back = () => world.host.back();
@@ -209,7 +230,7 @@ const driver = (variant: Variant) => {
       await act(async () => world?.root?.unmount());
       world = {
         host: new HostHistory(), root: null, container: document.createElement('div'),
-        reading: true, navigate: () => {}, path: '', taken: '', settle: () => {}, reports: 0, shown: [], script: [],
+        reading: true, navigate: () => {}, path: '', taken: '', settle: () => {}, reports: 0, bounce: null, left: [], abandoned: 0, shown: [], script: [],
       };
       return world;
     },
@@ -248,6 +269,10 @@ const driver = (variant: Variant) => {
         world.host.push('/w/a?q=2');
         world.navigate('/a?q=2');
       }),
+      host_bounce: step(hostBounce('/c?q=3')),
+      unread_host_bounce: step(reading(false), hostBounce('/c?q=3'), reading(true)),
+      host_bounce_query: step(hostBounce('/a?q=3')),
+      inside_refused: step(bounce('/c?q=3', () => world.navigate('/c?q=3'))),
       crossed: step(() => {
         world.host.push('/w/b?q=1');
         world.navigate('/c?q=3');
@@ -261,7 +286,7 @@ const driver = (variant: Variant) => {
       const strays = world.shown.filter((address) => ![...allowed, inside()].includes(address));
       if (world.script.length) return { state: `Stuck at ${shown}, host at ${inside()}` };
       const state = shown !== inside() ? `Host at ${inside()}, router at ${shown}` : world.root ? STATES[shown] ?? `Both at ${shown}` : 'Served';
-      return { state, fields: { reports: world.reports, strays: strays.length } };
+      return { state, fields: { reports: world.reports, strays: strays.length, abandoned: world.abandoned } };
     },
   });
 };

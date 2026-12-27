@@ -98,6 +98,12 @@ for (const base of bases) {
     }
     await page.click('#host-replace');
     await expectAt('host replaces', `${base}/b?q=8`, 0);
+    if (base === '/w') {
+        // The page in between may show for a moment, and what matters is that the router does not ask for it.
+        before = undefined;
+        await page.click('#host-redirected');
+        await expectAt('host goes elsewhere and is redirected back', `${base}/b?q=8`, 1);
+    }
     await page.reload();
     before = undefined;
     await expectAt('reload', `${base}/b?q=8`, 0);
